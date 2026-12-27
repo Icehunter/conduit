@@ -164,6 +164,12 @@ func runPrint(args []string) error {
 		AskPermission:       func(_ context.Context, _, _ string) (bool, bool) { return false, false },
 		BackgroundModel:     func() string { return compact.DefaultModel },
 		IsOAuthSubscription: auth.InferAccountKind(p) == auth.AccountKindClaudeAI,
+		ThinkingBudget:      thinkingBudget(),
+		// Read per prompt so a conduit.json edit applies without a restart.
+		MessageThreads: func() bool {
+			latest, err := settings.Load(cwd)
+			return err == nil && latest.MessageThreads
+		},
 	})
 	runtime, err := app.NewCodingRuntime(app.CodingOptions{ImplGuard: implGuard, Root: cwd, SessionID: sessionID, Settings: merged, Policies: &policies, Gate: gate, MCP: manager, Secure: store, Client: c, Model: modelName, WireVersion: Version, HasActiveWriters: codingHasActiveWriters})
 	if err != nil {

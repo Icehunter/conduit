@@ -39,6 +39,7 @@ type runState struct {
 	window         int
 	system         []api.SystemBlock
 	thinkingBudget int
+	effort         string
 	// contextCompacted rides on every attempt of the first request after a
 	// compaction, including retries, and clears once a response drains (CC
 	// consumes it once per request and re-adds it on each retry).
@@ -225,6 +226,8 @@ func (l *Loop) maybeAutoCompact(ctx context.Context, rs *runState, msgs []api.Me
 	// invalidated anyway, so picking up memories and skills written earlier in
 	// this session costs nothing extra.
 	l.refreshRunSystem(rs)
+	// Compaction rewrote the conversation: the thread no longer matches.
+	l.resetThread()
 	handler(LoopEvent{
 		Type:                 EventCompacted,
 		CompactKind:          compact.KindAuto,
@@ -318,9 +321,14 @@ func transientCompactErr(err error) bool {
 // the breaker; a non-transient failure counts toward it. It returns the model
 // that wrote the summary ("local" for the fallback).
 func (l *Loop) compactHistory(ctx context.Context, rs *runState, msgs []api.Message, kind string, localFallback bool, handler func(LoopEvent)) (*compact.Result, string, error) {
+	// Every compaction here is automatic, the reactive overflow path included;
+	// the TUI runs /compact itself and fires the "manual" trigger.
+	instructions := l.RunPreCompact(ctx, compact.KindAuto, "")
+
 	targetClient, targetModel := l.backgroundTarget(rs.client, rs.model)
 	used := targetModel
 	opts := l.compactOptions(rs, targetModel, l.summarizerWindow(rs, targetClient, targetModel), kind)
+	opts.CustomInstructions = instructions
 	res, err := compact.CompactWithOptions(l.apiCtx(ctx), targetClient, msgs, opts)
 
 	if err != nil && !compact.IsNothingToCompact(err) && !transientCompactErr(err) &&
@@ -393,6 +401,8 @@ func (l *Loop) recoverOverflow(ctx context.Context, c api.Classified, msgs []api
 	if !rs.microDone {
 		rs.microDone = true
 		if shrunk, ok := l.microcompactForOverflow(rs, msgs); ok {
+			// Compaction rewrote the conversation: the thread no longer matches.
+			l.resetThread()
 			return shrunk, true
 		}
 	}
@@ -413,6 +423,8 @@ func (l *Loop) recoverOverflow(ctx context.Context, c api.Classified, msgs []api
 	}
 	rs.contextCompacted = compact.KindReactive
 	l.refreshRunSystem(rs)
+	// Compaction rewrote the conversation: the thread no longer matches.
+	l.resetThread()
 	handler(LoopEvent{
 		Type:           EventCompacted,
 		CompactKind:    compact.KindReactive,

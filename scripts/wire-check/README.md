@@ -7,7 +7,11 @@ Detects when the installed `claude` binary's wire format (headers, billing block
 ## Prerequisites
 
 - `claude` binary on PATH (`which claude` must succeed)
-- [`bun-demincer`](https://github.com/Icehunter/bun-demincer) cloned at `../bun-demincer` (or set `BUN_DEMINCER_DIR`)
+- The `bun-demincer` pipeline, vendored at `scripts/wire-check/bun-demincer/` and tracked in
+  this repo. `run.mjs` prefers the vendored copy, falls back to a sibling `../bun-demincer`
+  clone, and `BUN_DEMINCER_DIR` overrides both. Decoding sourceless binaries (2.1.358+, see
+  below) needs no npm deps; re-decoding a source-bearing binary needs one `npm install` in that
+  directory (babel/lebab/prettier power vendor-matching and deobfuscation only).
 - Node 18+
 
 ## Usage
@@ -79,6 +83,69 @@ produce the same `resplit/` directory shape, so nothing downstream (vendor class
 deobfuscation) needs to know which one ran. See bun-demincer's README ("Module splitting") for
 details if a future Bun/Claude Code release changes shape again.
 
+Offsets in the module table are relative to the start of the data region, which is the
+`byteCount` bytes immediately preceding the 32-byte offsets struct at `trailerOffset - 32`:
+`dataStart = trailerOffset - 32 - byteCount`. A wrong base shifts every offset and makes the
+module table parse as garbage; on 324MB binaries each module name clamps to ~273MB and
+extraction demands a ~90GB heap.
+
+## Sourceless binaries (2.1.358+)
+
+Starting around 2.1.358 the Claude Code Bun build ships bytecode-only: every JS module
+record has `contLen=0`; there is no readable JS source anywhere in the binary. The vendored
+`extract.mjs` detects this and sets `sourceless: true` in `extracted/manifest.json`; instead of
+JS source it carves the embedded string table: printable ASCII runs from the app data region,
+written to `_bun-strings.js` (one string per line, ~11MB for 2.1.358). Strings are stored
+without delimiters, so adjacent constants concatenate.
+
+`decode.mjs` skips resplit / vendor-match / deobfuscate in this mode and copies the carve
+straight to `decoded/`. `extract.mjs` then runs in string-table mode
+(`extraction_mode: "string-table"` in the fingerprint):
+
+| Field | String-table mode |
+|---|---|
+| `version`, `cch`, `oauth_beta_header`, `token_url`, `claude_ai_authorize_url` | extracted reliably |
+| `oauth_client_id` | the UUID adjacent to `https://platform.claude.com/oauth` (the table holds many other UUIDs) |
+| `beta_registry`, `discovered_headers` | best-effort; adjacent constants concatenate. `verify.mjs` downgrades their NEW rows to DIVERGED so the noise can't block the run; review manually |
+| `tools`, `oauth_scopes`, `sdk_package_version`, `anthropic_version`, `stainless_runtime_version` | not extractable without JS source; `verify.mjs` falls back to a live capture for the version fields when one exists (see below) |
+
+To get the full source-mode fingerprint again, decode a binary whose JS modules carry source
+(every build through 2.1.357 does); the pipeline picks the mode automatically from the
+manifest.
+
+## Live captures
+
+Static extraction cannot cover everything: `cch` exists only at runtime, and string-table
+mode cannot extract the stainless versions or the beta set CC actually sends. A live
+mitmproxy capture fills those gaps. The addon writes
+`scripts/wire-check/history/<version>/live-capture.json`, and `verify.mjs` reads it when
+diffing: observed header values stand in for fingerprint fields that are not
+statically extractable, and the captured `anthropic-beta` list becomes the upstream beta
+set (rows labeled "live capture").
+
+```bash
+mitmdump -p 8888 -s scripts/wire-check/capture.py
+
+# second terminal, clean environment:
+env -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_CHILD_SESSION \
+  HTTPS_PROXY=http://127.0.0.1:8888 \
+  NODE_EXTRA_CA_CERTS=~/.mitmproxy/mitmproxy-ca-cert.pem \
+  /path/to/claude -p "say the word hello and nothing else"
+```
+
+Notes:
+
+- **Use a clean environment.** Claude Code session variables leaking into the shell
+  (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_CHILD_SESSION`, and friends) produce a degraded
+  capture: no billing block and three betas missing. Unset `CLAUDE_*` and `ANTHROPIC_*`
+  first.
+- **`NODE_EXTRA_CA_CERTS` is required**, not just `SSL_CERT_FILE`: the bun runtime
+  verifies mitmproxy's CA against it.
+- One capture per mitmdump run: the addon exits after the first `/v1/messages` request.
+- The billing suffix is checkable against a capture:
+  `SHA256(billingSalt + firstMsg[4,7,20] + version).slice(0,3)` must equal the captured
+  `cc_version` suffix (`TestComputeBillingSuffix_MatchesLiveCapture` pins known versions).
+
 ## Adding a new anchor
 
 Open `anchors.json` and add an entry:
@@ -101,7 +168,7 @@ import path from 'path';
 import { runExtract } from './scripts/wire-check/extract.mjs';
 const scriptDir = path.resolve('scripts/wire-check');
 const fp = runExtract({
-  decodedDir: path.resolve('../bun-demincer/decoded'),
+  decodedDir: path.resolve('scripts/wire-check/bun-demincer/decoded'),
   version: 'test',
   historyDir: path.join(scriptDir, 'history'),
   scriptDir,

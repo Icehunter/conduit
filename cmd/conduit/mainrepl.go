@@ -628,6 +628,11 @@ func runREPL(continueMode bool, resumeID string) error {
 			latest, err := settings.Load(cwd)
 			return err != nil || !latest.SecretRedactionOff
 		},
+		// Read per prompt so a conduit.json edit applies without a restart.
+		MessageThreads: func() bool {
+			latest, err := settings.Load(cwd)
+			return err == nil && latest.MessageThreads
+		},
 		RepetitionGuard: func() bool {
 			latest, err := settings.Load(cwd)
 			return err != nil || !latest.RepetitionGuardOff
@@ -1144,6 +1149,11 @@ func runREPL(continueMode bool, resumeID string) error {
 
 	// Cancel all active teammate goroutines.
 	team.Default.Shutdown()
+
+	// SessionEnd hooks observe the process exit before it happens.
+	if lp != nil {
+		lp.RunSessionEnd(context.Background(), "exit")
+	}
 
 	// Fast exit: skip all cleanup drains regardless of how the TUI exited.
 	// Terminal state was already restored by Bubble Tea; session data was

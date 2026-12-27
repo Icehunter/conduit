@@ -329,20 +329,21 @@ func accountModelPickerItems(provider settings.ActiveProviderSettings) []PickerO
 	models := accountModelNames()
 	return []PickerOption{
 		{Label: section, Section: true},
-		{Value: providerPickerValue(provider, models[0]), Label: "Fable 5.1  — most capable (default)"},
-		{Value: providerPickerValue(provider, models[1]), Label: "Opus 5.5   — deep reasoning"},
-		{Value: providerPickerValue(provider, models[2]), Label: "Sonnet 5.5 — balanced"},
+		{Value: providerPickerValue(provider, models[0]), Label: "Opus 5.6   — default"},
+		{Value: providerPickerValue(provider, models[1]), Label: "Fable 5.2  — most capable"},
+		{Value: providerPickerValue(provider, models[2]), Label: "Sonnet 5.6 — balanced"},
 		{Value: providerPickerValue(provider, models[3]), Label: "Haiku 5.5  — fastest, cheapest"},
 	}
 }
 
-// accountModelNames is a curated 4-tier shortlist (most capable / deep
-// reasoning / balanced / fastest), not the full catalog —
-// internal/catalog/builtin.go has the rest. models[0] must stay in sync with
-// internalmodel.Default: its label above literally says "(default)", so a
-// mismatch here makes that label a lie.
+// accountModelNames is a curated 4-tier shortlist (default / most capable /
+// balanced / fastest), not the full catalog: internal/catalog/builtin.go has
+// the rest. models[0] must stay in sync with internalmodel.Default: its label
+// above literally says "default", so a mismatch here makes that label a lie.
+// CC 2.1.358 split the two: the default model is the current Opus, the most
+// capable is the current Fable.
 func accountModelNames() []string {
-	return []string{internalmodel.Default, "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}
+	return []string{internalmodel.Default, "claude-fable-5-2", "claude-sonnet-5-6", "claude-haiku-5-5"}
 }
 
 func customModelPickerItems(providers map[string]settings.ActiveProviderSettings, modelCatalog *catalog.Catalog) []PickerOption {
@@ -735,15 +736,19 @@ func resolveModelName(s string) string {
 	// wrongly mapping both "opus" and "fable" to claude-opus-4-8 (Fable
 	// wasn't reachable via its own shorthand at all).
 	case "opus":
-		return "claude-opus-5-5"
+		return "claude-opus-5-6"
 	case "fable":
-		return "claude-fable-5-1"
+		return "claude-fable-5-2"
 	case "sonnet":
-		return "claude-sonnet-5-5"
+		return "claude-sonnet-5-6"
 	case "haiku":
 		return "claude-haiku-5-5"
+	case "mythos":
+		return "claude-mythos-5-2"
 	// Explicit version shorthand still names that exact model, not whatever
 	// is currently the flagship.
+	case "opus5.6", "opus-5.6":
+		return "claude-opus-5-6"
 	case "opus5.5", "opus-5.5":
 		return "claude-opus-5-5"
 	case "opus5", "opus-5":
@@ -752,10 +757,16 @@ func resolveModelName(s string) string {
 		return "claude-opus-4-8"
 	case "opus4", "opus-4":
 		return "claude-opus-4-8"
+	case "fable5.2", "fable-5.2":
+		return "claude-fable-5-2"
+	case "mythos5.2", "mythos-5.2":
+		return "claude-mythos-5-2"
 	case "fable5.1", "fable-5.1":
 		return "claude-fable-5-1"
 	case "fable5", "fable-5":
 		return "claude-fable-5"
+	case "sonnet5.6", "sonnet-5.6":
+		return "claude-sonnet-5-6"
 	case "sonnet5.5", "sonnet-5.5":
 		return "claude-sonnet-5-5"
 	case "sonnet5", "sonnet-5":

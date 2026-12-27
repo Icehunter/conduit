@@ -54,6 +54,17 @@ const (
 	// ClassPrefixLock is the 400 for a thinking block signed in another
 	// conversation (APIStatusError.IsPrefixLockRejection).
 	ClassPrefixLock
+	// ClassBilling is an account problem, not a request problem: a 402
+	// billing_error, or a 429 rate_limit_error whose error_code is
+	// enforced_spend_limit_reached (the monthly spend cap). Sending the
+	// same request again does not help; the cap or balance has to change.
+	ClassBilling
+	// ClassThreadState is a server-side message-thread problem: the thread
+	// expired (thread_not_found), a fixed field changed mid-thread
+	// (thread_fingerprint_mismatch), or the platform does not support
+	// threads (thread_unsupported). The request itself is fine; the thread
+	// reference has to be rebuilt — a new create request, or stateless.
+	ClassThreadState
 )
 
 func (c ErrorClass) String() string {
@@ -76,6 +87,10 @@ func (c ErrorClass) String() string {
 		return "tool_use_flow"
 	case ClassPrefixLock:
 		return "prefix_lock"
+	case ClassBilling:
+		return "billing"
+	case ClassThreadState:
+		return "thread_state"
 	}
 	return "ErrorClass(" + strconv.Itoa(int(c)) + ")"
 }
@@ -100,6 +115,28 @@ const (
 	ReasonToolFlow          = "tool_flow"
 	ReasonPrefixLock        = "prefix_lock"
 	ReasonCancelled         = "cancelled"
+	ReasonBilling           = "billing"
+	ReasonThreadNotFound    = "thread_not_found"
+	ReasonThreadMismatch    = "thread_fingerprint_mismatch"
+	ReasonThreadUnsupported = "thread_unsupported"
+	ReasonThreadStale       = "thread_already_continued"
+	ReasonThreadInFlight    = "thread_continue_in_flight"
+)
+
+// error.details.error_code values the classifier acts on. The set grows; an
+// unrecognized code falls back to status and type, per the API errors
+// reference. Wire codes and the internal Reason constants above are separate
+// namespaces, so each code names its own constant.
+const (
+	errorCodeSpendCap       = "enforced_spend_limit_reached"
+	errorCodeThreadNotFound = "thread_not_found"
+	errorCodeThreadMismatch = "thread_fingerprint_mismatch"
+	// server_thread_unsupported is the platform-side spelling of the same
+	// condition as thread_unsupported_request.
+	errorCodeThreadUnsupported      = "thread_unsupported_request"
+	errorCodeServerThreadUnsup      = "server_thread_unsupported"
+	errorCodeThreadAlreadyContinued = "thread_already_continued"
+	errorCodeThreadInFlight         = "thread_continue_in_flight"
 )
 
 // MaxTokensOverflow holds the counts from a rejected max_tokens: the request
@@ -204,6 +241,15 @@ func classifyStatus(e *APIStatusError) Classified {
 		NoRetry:    strings.EqualFold(e.ShouldRetry, "false"),
 	}
 	text := strings.ToLower(e.Type + ": " + e.Message)
+	// error.details.error_code is the most specific signal: a recognized
+	// code names one cause inside the error type and wins over status-based
+	// guesses. An unknown or missing code falls through to status and type.
+	if cc := e.ErrorCode(); cc != "" {
+		if cl, reason, ok := classifyErrorCode(cc); ok {
+			c.Class, c.Reason = cl, reason
+			return c
+		}
+	}
 	switch {
 	case e.IsPrefixLockRejection():
 		c.Class, c.Reason = ClassPrefixLock, ReasonPrefixLock
@@ -211,6 +257,8 @@ func classifyStatus(e *APIStatusError) Classified {
 		c.Class, c.Reason = ClassToolUseFlow, ReasonToolFlow
 	case e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden:
 		c.Class, c.Reason = ClassAuth, ReasonAuth
+	case e.Status == http.StatusPaymentRequired:
+		c.Class, c.Reason = ClassBilling, ReasonBilling
 	case e.Status == http.StatusTooManyRequests:
 		c.Class, c.Reason = ClassRateLimited, ReasonRateLimit
 	case e.Status == http.StatusRequestEntityTooLarge:
@@ -234,6 +282,27 @@ func classifyStatus(e *APIStatusError) Classified {
 		c.Class, c.Reason = ClassInvalidRequest, ReasonInvalidRequest
 	}
 	return c
+}
+
+// classifyErrorCode maps a recognized error.details.error_code to its class
+// and reason. The second return is false for an unrecognized code, so the
+// caller falls back to status and type.
+func classifyErrorCode(code string) (ErrorClass, string, bool) {
+	switch code {
+	case errorCodeSpendCap:
+		return ClassBilling, ReasonBilling, true
+	case errorCodeThreadNotFound:
+		return ClassThreadState, ReasonThreadNotFound, true
+	case errorCodeThreadMismatch:
+		return ClassThreadState, ReasonThreadMismatch, true
+	case errorCodeThreadUnsupported, errorCodeServerThreadUnsup:
+		return ClassThreadState, ReasonThreadUnsupported, true
+	case errorCodeThreadAlreadyContinued:
+		return ClassThreadState, ReasonThreadStale, true
+	case errorCodeThreadInFlight:
+		return ClassThreadState, ReasonThreadInFlight, true
+	}
+	return ClassUnknown, "", false
 }
 
 // isBadRequest mirrors the gate of the agent's old string check for
@@ -267,7 +336,9 @@ func classifyStreamError(e *sse.Error) Classified {
 		c.Class, c.Reason = ClassTransient, ReasonServerError
 	case "not_found_error":
 		c.Class, c.Reason = ClassInvalidRequest, ReasonModelNotFound
-	case "invalid_request_error", "billing_error":
+	case "billing_error":
+		c.Class, c.Reason = ClassBilling, ReasonBilling
+	case "invalid_request_error":
 		c.Class, c.Reason = ClassInvalidRequest, ReasonInvalidRequest
 	default:
 		c.Class, c.Reason = ClassTransient, ReasonStreamError
@@ -358,6 +429,8 @@ func classifyText(text string) Classified {
 		c.Class, c.Reason = ClassTransient, ReasonServerError
 	case containsAny(text, networkPhrases...):
 		c.Class, c.Reason = ClassTransient, ReasonNetwork
+	case codes["402"]:
+		c.Class, c.Reason = ClassBilling, ReasonBilling
 	case codes["401"] || codes["403"] || containsAny(text, authPhrases...):
 		c.Class, c.Reason = ClassAuth, ReasonAuth
 	}
@@ -367,7 +440,7 @@ func classifyText(text string) Classified {
 // statusCodeRe finds the HTTP statuses classifyText acts on. A code glued to
 // a word, a longer number or a decimal ("4297 tokens", "40100", "1.429") is
 // not a status.
-var statusCodeRe = regexp.MustCompile(`(?:^|[\s:"'(])(400|401|403|429|503|529)\b`)
+var statusCodeRe = regexp.MustCompile(`(?:^|[\s:"'(])(400|401|402|403|429|503|529)\b`)
 
 // statusCodesIn returns the statusCodeRe codes that appear in text.
 func statusCodesIn(text string) map[string]bool {

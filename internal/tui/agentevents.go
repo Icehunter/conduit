@@ -268,6 +268,8 @@ func friendlyAgentError(err error) string {
 		if c.RetryAfter > 0 {
 			return fmt.Sprintf("%s\nTry again in %s.", text, c.RetryAfter.Round(time.Second))
 		}
+	case api.ClassBilling:
+		return text + "\nCheck your credit balance or usage tier. Requests will fail until the cap resets or the balance is topped up."
 	}
 	return text
 }

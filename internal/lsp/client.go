@@ -26,40 +26,13 @@ type Client struct {
 	pending sync.Map      // map[int]chan rpcResponse
 	diags   sync.Map      // map[string][]Diagnostic (URI → diagnostics cache)
 	done    chan struct{} // closed when the read loop exits
+	log     tailBuffer    // recent server stderr and protocol errors
 }
 
 // NewClient spawns the language server at cmd+args, performs the LSP
 // initialize/initialized handshake, and returns a ready Client.
 func NewClient(ctx context.Context, cmd string, args ...string) (*Client, error) {
-	c := exec.CommandContext(ctx, cmd, args...)
-
-	stdin, err := c.StdinPipe()
-	if err != nil {
-		return nil, fmt.Errorf("lsp: stdin pipe: %w", err)
-	}
-	stdout, err := c.StdoutPipe()
-	if err != nil {
-		return nil, fmt.Errorf("lsp: stdout pipe: %w", err)
-	}
-	c.Stderr = os.Stderr
-
-	if err := c.Start(); err != nil {
-		return nil, fmt.Errorf("lsp: start %q: %w", cmd, err)
-	}
-
-	cl := &Client{
-		cmd:   c,
-		stdin: stdin,
-		done:  make(chan struct{}),
-	}
-
-	go cl.readLoop(stdout)
-
-	if err := cl.initialize(ctx); err != nil {
-		_ = c.Process.Kill()
-		return nil, err
-	}
-	return cl, nil
+	return newClientWithEnv(ctx, cmd, args, nil)
 }
 
 // newClientWithEnv is like NewClient but also sets additional environment
@@ -69,6 +42,8 @@ func newClientWithEnv(ctx context.Context, cmd string, args []string, env []stri
 	if len(env) > 0 {
 		c.Env = append(os.Environ(), env...)
 	}
+	// A child of the server can keep stderr open after it exits.
+	c.WaitDelay = time.Second
 
 	stdin, err := c.StdinPipe()
 	if err != nil {
@@ -78,24 +53,59 @@ func newClientWithEnv(ctx context.Context, cmd string, args []string, env []stri
 	if err != nil {
 		return nil, fmt.Errorf("lsp: stdout pipe: %w", err)
 	}
-	c.Stderr = os.Stderr
-
-	if err := c.Start(); err != nil {
-		return nil, fmt.Errorf("lsp: start %q: %w", cmd, err)
-	}
-
 	cl := &Client{
 		cmd:   c,
 		stdin: stdin,
 		done:  make(chan struct{}),
 	}
+	c.Stderr = &cl.log
+
+	if err := c.Start(); err != nil {
+		return nil, fmt.Errorf("lsp: start %q: %w", cmd, err)
+	}
 	go cl.readLoop(stdout)
 
 	if err := cl.initialize(ctx); err != nil {
 		_ = c.Process.Kill()
-		return nil, err
+		_ = c.Wait() // stderr is complete once this returns
+		return nil, cl.withLog(err)
 	}
 	return cl, nil
+}
+
+// maxLogBytes bounds how much of a server's stderr is kept.
+const maxLogBytes = 4096
+
+// tailBuffer keeps the last maxLogBytes written to it. Server output must not
+// reach conduit's own stderr: the TUI owns the terminal.
+type tailBuffer struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, p...)
+	if extra := len(t.buf) - maxLogBytes; extra > 0 {
+		t.buf = append(t.buf[:0], t.buf[extra:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.TrimSpace(string(t.buf))
+}
+
+// withLog adds what the server printed to stderr, usually the reason it
+// failed, to err.
+func (c *Client) withLog(err error) error {
+	if out := c.log.String(); out != "" {
+		return fmt.Errorf("%w: %s", err, out)
+	}
+	return err
 }
 
 // NewClientFromPipes creates a Client using caller-supplied stdin/stdout pipes.
@@ -163,7 +173,7 @@ func (c *Client) Request(ctx context.Context, method string, params json.RawMess
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-c.done:
-		return nil, fmt.Errorf("lsp: server exited")
+		return nil, c.withLog(errors.New("lsp: server exited"))
 	case resp := <-ch:
 		if resp.Error != nil {
 			return nil, resp.Error
@@ -254,7 +264,7 @@ func (c *Client) readLoop(r io.Reader) {
 		msg, err := readMessage(br)
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
-				lspLogf("read error: %v", err)
+				c.logf("read error: %v", err)
 			}
 			return
 		}
@@ -271,7 +281,7 @@ func (c *Client) dispatch(raw []byte) {
 		Params json.RawMessage `json:"params"`
 	}
 	if err := json.Unmarshal(raw, &peek); err != nil {
-		lspLogf("dispatch unmarshal: %v", err)
+		c.logf("dispatch unmarshal: %v", err)
 		return
 	}
 
@@ -279,7 +289,7 @@ func (c *Client) dispatch(raw []byte) {
 		// Response to one of our requests.
 		var resp rpcResponse
 		if err := json.Unmarshal(raw, &resp); err != nil {
-			lspLogf("response unmarshal: %v", err)
+			c.logf("response unmarshal: %v", err)
 			return
 		}
 		if v, ok := c.pending.Load(resp.ID); ok {
@@ -302,8 +312,8 @@ func (c *Client) dispatch(raw []byte) {
 	}
 }
 
-func lspLogf(format string, args ...any) {
-	_, _ = fmt.Fprintf(os.Stderr, "lsp: "+format+"\n", args...)
+func (c *Client) logf(format string, args ...any) {
+	_, _ = fmt.Fprintf(&c.log, "lsp: "+format+"\n", args...)
 }
 
 // readMessage reads one Content-Length-framed message from br.

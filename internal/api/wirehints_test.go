@@ -127,17 +127,20 @@ func TestApplyWireHints(t *testing.T) {
 		"x-cc-compaction-request":           "auto",
 		"x-cc-context-compacted":            "manual",
 		"x-claude-code-request-class":       "subagent",
+		"x-claude-1p-request-class":         "subagent",
 		"x-claude-code-agent-type":          "general-purpose",
 		"x-claude-code-prompt-id":           promptID,
 		"x-claude-code-compaction":          "auto",
 		"x-claude-code-context-compacted":   "manual",
 		"x-claude-code-prev-tool-durations": "Bash=12",
+		"x-claude-code-sandy-plover":        "[]",
 	}
 	agentIDs := []string{"x-claude-code-agent-id", "x-claude-code-parent-agent-id"}
 	legacy := []string{"x-cc-compaction-request", "x-cc-context-compacted"}
 	gated := []string{
-		"x-claude-code-request-class", "x-claude-code-agent-type", "x-claude-code-prompt-id",
-		"x-claude-code-compaction", "x-claude-code-context-compacted", "x-claude-code-prev-tool-durations",
+		"x-claude-code-request-class", "x-claude-1p-request-class", "x-claude-code-agent-type",
+		"x-claude-code-prompt-id", "x-claude-code-compaction", "x-claude-code-context-compacted",
+		"x-claude-code-prev-tool-durations", "x-claude-code-sandy-plover",
 	}
 	gates := []struct {
 		name                        string

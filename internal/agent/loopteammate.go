@@ -120,7 +120,7 @@ func (l *Loop) buildChildLoop(spec SubAgentSpec) (child *Loop, model string) {
 		childReg = childReg.WithOverrides(spec.ExtraTools...)
 	}
 
-	child = &Loop{client: childClient, reg: childReg, cfg: childCfg, child: true, parentPromptID: l.currentPromptID()}
+	child = &Loop{client: childClient, reg: childReg, cfg: childCfg, child: true, parentPromptID: l.currentPromptID(), parentServingPromptIdx: l.currentPromptIndex()}
 	return child, model
 }
 
@@ -133,6 +133,14 @@ func (l *Loop) currentPromptID() string {
 		return l.promptID
 	}
 	return l.parentPromptID
+}
+
+// currentPromptIndex returns the cc_prompt_index of the prompt this loop is
+// serving, for a spawned child to inherit.
+func (l *Loop) currentPromptIndex() int {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.servingPromptIndex
 }
 
 // teammateSeq generates unique childIDs for teammate sub-agent tracker entries.

@@ -111,6 +111,32 @@ func TestBuildToolDefs_DoesNotSendOutputSchemaOnWire(t *testing.T) {
 	}
 }
 
+// TestBuildToolDefs_EagerInputStreamingOnWire verifies every custom tool def
+// asks for eager input streaming, so large tool inputs show progress instead
+// of a silent buffer-and-validate gap on streamed requests.
+func TestBuildToolDefs_EagerInputStreamingOnWire(t *testing.T) {
+	reg := tool.NewRegistry()
+	reg.Register(&namedFakeTool{name: "Bash"})
+	reg.Register(&namedFakeTool{name: "Edit"})
+
+	defs := buildToolDefs(reg)
+	if len(defs) != 2 {
+		t.Fatalf("got %d defs, want 2", len(defs))
+	}
+	for _, def := range defs {
+		if !def.EagerInputStreaming {
+			t.Errorf("%s: EagerInputStreaming = false, want true", def.Name)
+		}
+		wire, err := json.Marshal(def)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if !strings.Contains(string(wire), `"eager_input_streaming":true`) {
+			t.Errorf("%s: marshalled tool def missing eager_input_streaming: %s", def.Name, wire)
+		}
+	}
+}
+
 // TestBuildToolDefs_TwoOrdersMatch verifies that two registries populated in
 // different orders produce identical defs slices.
 func TestBuildToolDefs_TwoOrdersMatch(t *testing.T) {

@@ -43,6 +43,11 @@ type streamResult struct {
 	InvalidTools map[string]string
 	// StartedTools lists every tool_use row opened during the stream, in order.
 	StartedTools []startedTool
+	// MessageID is the id of the last message the stream produced, taken from
+	// message_start. A multi-turn stream (server-side tools) overwrites it per
+	// turn, so it ends as the final message's id. Message threads continue
+	// from it, but only after the stream reaches message_stop.
+	MessageID string
 }
 
 // Error texts for tool calls whose arguments did not parse. The model reads
@@ -74,11 +79,12 @@ func (l *Loop) drainStream(ctx context.Context, stream *api.Stream, handler func
 	var turnUsage api.Usage  // usage for the current turn (reset at message_start)
 	var gotMessageStop bool
 	var started []startedTool
+	var lastMessageID string
 
 	// result snapshots the state so far; error paths return it as the partial.
 	result := func() streamResult {
 		blocks, invalid := buildBlocks(metas, blockTexts, blockSignatures)
-		r := streamResult{Blocks: blocks, StopReason: stopReason, Usage: totalUsage, StartedTools: started}
+		r := streamResult{Blocks: blocks, StopReason: stopReason, Usage: totalUsage, StartedTools: started, MessageID: lastMessageID}
 		if len(invalid) > 0 {
 			msg := toolArgsInvalidMsg
 			if stopReason == "max_tokens" {
@@ -120,6 +126,34 @@ func (l *Loop) drainStream(ctx context.Context, stream *api.Stream, handler func
 				turnUsage.CacheReadInputTokens = ms.Message.Usage.CacheReadInputTokens
 				if ms.Message.Usage.OutputTokens > 0 {
 					turnUsage.OutputTokens = ms.Message.Usage.OutputTokens
+				}
+				// The last message_start wins: a multi-turn stream ends on its
+				// final message, which is the id a thread continues from.
+				if ms.Message.ID != "" {
+					lastMessageID = ms.Message.ID
+				}
+				// input_transformations reports what the API did to the replayed
+				// thinking blocks on this request. Empty is healthy; surface the
+				// anomalies (a dropped block, or one that reached the model
+				// unchanged despite failing the prefix check).
+				if len(ms.Message.InputTransformations) > 0 {
+					parts := make([]string, 0, len(ms.Message.InputTransformations))
+					for _, t := range ms.Message.InputTransformations {
+						parts = append(parts, fmt.Sprintf("%s at %s (%s)", t.Type, t.Path, t.Reason))
+					}
+					handler(LoopEvent{Type: EventNotice,
+						Notice: "API adjusted replayed thinking: " + strings.Join(parts, "; ")})
+				}
+				// diagnostics.cache_miss_reason names where this request's cached
+				// prefix diverged from the previous one. The two
+				// comparison-not-performed values (previous_message_not_found,
+				// unavailable) are not cache problems and stay silent.
+				if d := ms.Message.Diagnostics; d != nil && d.CacheMissReason != nil {
+					switch d.CacheMissReason.Type {
+					case "model", "system", "tools", "message_history":
+						handler(LoopEvent{Type: EventNotice,
+							Notice: "Prompt cache prefix diverged at " + d.CacheMissReason.Type})
+					}
 				}
 			}
 

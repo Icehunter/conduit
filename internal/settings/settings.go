@@ -87,6 +87,14 @@ type HooksSettings struct {
 	// UserPromptSubmit hooks run before a prompt reaches the model and can
 	// block it, add context or rewrite it. Matchers are ignored.
 	UserPromptSubmit []HookMatcher `json:"UserPromptSubmit"`
+	// SubagentStop fires when a sub-agent finishes. Advisory.
+	SubagentStop []HookMatcher `json:"SubagentStop"`
+	// SessionEnd fires when a session ends (/clear, exit, logout). Advisory.
+	SessionEnd []HookMatcher `json:"SessionEnd"`
+	// PreCompact fires before context compaction. Advisory.
+	PreCompact []HookMatcher `json:"PreCompact"`
+	// Notification fires when conduit notifies the user. Advisory.
+	Notification []HookMatcher `json:"Notification"`
 }
 
 // Settings is the parsed content of one settings file.
@@ -217,6 +225,9 @@ type Merged struct {
 	// RepetitionGuardOff is true when conduit.json sets ttsr.repetitionGuard
 	// to false. The zero value keeps the guard on.
 	RepetitionGuardOff bool `json:"-"`
+	// MessageThreads is messageThreads from conduit.json: keep conversations
+	// on Anthropic's servers between requests. Off by default.
+	MessageThreads bool `json:"-"`
 	// WebSearchKeyless is webSearch.keyless from conduit.json, normalized to
 	// "auto", "always" or "never". Unset or unrecognised values are "auto".
 	WebSearchKeyless string `json:"-"`
@@ -372,6 +383,7 @@ func Load(cwd string) (*Merged, error) {
 			v := *cfg.Compaction.MaxTriggerTokens
 			merged.CompactionMaxTriggerTokens = &v
 		}
+		merged.MessageThreads = cfg.MessageThreads
 		merged.SecretRedactionOff = cfg.RedactSecrets != nil && !*cfg.RedactSecrets
 		merged.WebSearchKeyless = WebSearchKeylessAuto
 		if cfg.WebSearch != nil {
@@ -520,6 +532,10 @@ func mergeHooks(dst, src *HooksSettings) {
 	dst.TaskCreated = append(dst.TaskCreated, src.TaskCreated...)
 	dst.TaskCompleted = append(dst.TaskCompleted, src.TaskCompleted...)
 	dst.UserPromptSubmit = append(dst.UserPromptSubmit, src.UserPromptSubmit...)
+	dst.SubagentStop = append(dst.SubagentStop, src.SubagentStop...)
+	dst.SessionEnd = append(dst.SessionEnd, src.SessionEnd...)
+	dst.PreCompact = append(dst.PreCompact, src.PreCompact...)
+	dst.Notification = append(dst.Notification, src.Notification...)
 }
 
 // tagHookSource sets SourceFile on every HookMatcher in h to path.
@@ -538,6 +554,10 @@ func tagHookSource(h *HooksSettings, path string) {
 	h.TaskCreated = tag(h.TaskCreated)
 	h.TaskCompleted = tag(h.TaskCompleted)
 	h.UserPromptSubmit = tag(h.UserPromptSubmit)
+	h.SubagentStop = tag(h.SubagentStop)
+	h.SessionEnd = tag(h.SessionEnd)
+	h.PreCompact = tag(h.PreCompact)
+	h.Notification = tag(h.Notification)
 }
 
 // FilterUntrustedHooks returns a copy of h with project-local matchers removed

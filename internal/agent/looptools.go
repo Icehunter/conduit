@@ -228,7 +228,10 @@ func (l *Loop) executeTools(ctx context.Context, assistantBlocks []api.ContentBl
 					switch {
 					case askPermission != nil:
 						// This loop has its own direct interactive prompt (the
-						// root loop, or anything else explicitly wired).
+						// root loop, or anything else explicitly wired). The
+						// Notification hooks observe the request before the
+						// user is asked.
+						l.runNotification(ctx, fmt.Sprintf("Claude needs your permission to use %s", block.Name))
 						allow, alwaysAllow := askPermission(ctx, block.Name, permInput)
 						if !allow {
 							task.denied = true
@@ -606,6 +609,10 @@ func buildToolDefsFor(reg *tool.Registry, model string) []api.ToolDef {
 			Name:        t.Name(),
 			Description: toolAPIDescription(t),
 			InputSchema: schema,
+			// Conduit streams its main requests; eager input streaming shows
+			// large tool inputs (Write/Edit bodies) as they generate instead
+			// of a silent buffer-and-validate gap.
+			EagerInputStreaming: true,
 		}
 		// Note: a tool's declared output schema (tool.OutputSchemaProvider,
 		// e.g. the LSP tool) is NOT sent on the wire. CC keeps output schemas

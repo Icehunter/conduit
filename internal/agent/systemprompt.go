@@ -36,7 +36,7 @@ import (
 // verbatim for Vertex accounts, and the API has accepted it from conduit
 // since 2.1.200, so that is what we send.
 // CLAUDE_GO_BILLING_HEADER overrides the entire header at runtime.
-const BillingHeader = "x-anthropic-billing-header: cc_version=2.1.309; cc_entrypoint=sdk-cli; cch=00000;\n"
+const BillingHeader = "x-anthropic-billing-header: cc_version=2.1.358; cc_entrypoint=sdk-cli; cch=00000;\n"
 
 const (
 	billingSalt = "59cf53e54c78" // stable per-salt in upstream source (decoded-2.1.200/1470.js)
@@ -46,7 +46,7 @@ const (
 	// (confirmed live 2026-09-03: this constant was missed in an earlier
 	// Version bump this session and broke every request until caught here).
 	// scripts/wire-check/verify.mjs now checks the two together.
-	BillingVersion = "2.1.309"
+	BillingVersion = "2.1.358"
 )
 
 // computeBillingSuffix implements the upstream ox8() formula from decoded-2.1.200/1470.js:
@@ -74,7 +74,9 @@ func billingSuffixFor(firstUserMsg, version string) string {
 }
 
 // BillingContext carries the per-request fields the real CLI appends to the
-// billing header for Claude.ai OAuth accounts (decoded-2.1.266/1647_b8t.js).
+// billing header for Claude.ai OAuth accounts (decoded-2.1.266/1647_b8t.js;
+// the turn fields were added from the 2.1.358 live captures, which have no
+// decoded JS source to read them from).
 type BillingContext struct {
 	// PromptID is the UUID of the user prompt this request serves. Every
 	// request in the same prompt (tool-result turns included) shares it;
@@ -85,6 +87,14 @@ type BillingContext struct {
 	PrevRequestID string
 	// IsSubAgent marks requests issued by a sub-agent loop.
 	IsSubAgent bool
+	// PromptIndex is the 0-based index of the user prompt within this
+	// process (cc_prompt_index). A resumed session restarts it: the 2.1.358
+	// captures show it staying 0 across --continue while turn_index keeps
+	// climbing. Sub-agents inherit the parent's value.
+	PromptIndex int
+	// TurnIndex is the 1-based conversation turn (cc_turn_index), i.e.
+	// PromptIndex+1 for the loop serving the prompt.
+	TurnIndex int
 }
 
 var billingPrevReqRe = regexp.MustCompile(`^req_[A-Za-z0-9_-]{1,36}$`)
@@ -114,6 +124,12 @@ func DynamicBillingBlock(firstUserMsg string, bc BillingContext) api.SystemBlock
 	if isCanonicalUUID(bc.PromptID) {
 		fmt.Fprintf(&sb, " cc_prompt_id=%s;", bc.PromptID)
 	}
+	// These four fields follow cc_prompt_id on every 2.1.358 capture.
+	// turn_origin tracks the entrypoint (sdk-cli sends "sdk"); exact_input is
+	// a literal in the billing template; the two indices come from the loop's
+	// prompt counter.
+	fmt.Fprintf(&sb, " cc_turn_origin=sdk; cc_prompt_index=%d; cc_turn_index=%d; cc_exact_input=true;",
+		bc.PromptIndex, bc.TurnIndex)
 	sb.WriteByte('\n')
 	return api.SystemBlock{Type: "text", Text: sb.String()}
 }

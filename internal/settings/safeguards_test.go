@@ -44,3 +44,25 @@ func TestLoad_SafeguardToggles(t *testing.T) {
 		})
 	}
 }
+
+func TestLoad_MessageThreads(t *testing.T) {
+	for body, want := range map[string]bool{
+		`{"schemaVersion":1}`:                        false,
+		`{"schemaVersion":1,"messageThreads":false}`: false,
+		`{"schemaVersion":1,"messageThreads":true}`:  true,
+	} {
+		dir := t.TempDir()
+		t.Setenv("HOME", dir)
+		t.Setenv("CONDUIT_CONFIG_DIR", dir)
+		if err := os.WriteFile(filepath.Join(dir, "conduit.json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		merged, err := Load(filepath.Join(dir, "project"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if merged.MessageThreads != want {
+			t.Errorf("%s: MessageThreads = %v, want %v", body, merged.MessageThreads, want)
+		}
+	}
+}

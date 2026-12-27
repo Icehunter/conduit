@@ -56,8 +56,12 @@ async function sha256File(filePath) {
 }
 
 function spawnStep(label, cmd, args, cwd) {
-  process.stderr.write(`[${label}] ${cmd} ${args.join(" ")}\n`);
-  const result = spawnSync(cmd, args, { cwd, stdio: "inherit" });
+  // Safety ceiling, not a pre-allocation: V8 grows only as far as a step needs.
+  // Extracting the 324MB 2.1.358 binary runs in ~1GB. This headroom covers
+  // deobfuscate (wakaru/lebab) on large source-bearing bundles.
+  const nodeArgs = ["--max-old-space-size=8192", ...args];
+  process.stderr.write(`[${label}] ${cmd} ${nodeArgs.join(" ")}\n`);
+  const result = spawnSync(cmd, nodeArgs, { cwd, stdio: "inherit" });
   if (result.error) throw new Error(`[${label}] spawn error: ${result.error.message}`);
   if (result.status !== 0) throw new Error(`[${label}] exited with status ${result.status}`);
 }
@@ -113,63 +117,80 @@ export async function runDecode(opts) {
   const entryRelPath = manifest.entryPoint
     ?.replace(/^\/\$bunfs\/root\//, "")
     .replace(/^\$bunfs\/root\//, "");
-  if (!entryRelPath) {
-    throw new Error("[decode] could not resolve entryPoint from extracted/manifest.json");
-  }
-  const entryPath = path.join("extracted", entryRelPath);
-  if (!existsSync(path.join(bunDemincerDir, entryPath))) {
-    throw new Error(`[decode] resolved entry point does not exist on disk: ${entryPath}`);
-  }
 
-  // Bun has shipped two very different bundle shapes for the Claude Code CLI:
-  //   - monolithic: one file with thousands of inlined y()/h() CJS wrappers
-  //     (what resplit.mjs parses).
-  //   - code-split ESM (>= 2.1.259): the entry is a thin bootstrap and the
-  //     app is hundreds/thousands of separate real ES modules (chunk-*.js),
-  //     each with genuine import/export statements (what resplit-esm.mjs
-  //     parses, using the manifest's loader/format fields to pick them out).
-  // A code-split build has hundreds of loader=js/format=esm modules; a
-  // monolithic build has just a handful (the wrapper + a few small chunks).
-  const esmModuleCount = (manifest.modules ?? []).filter(
-    (m) => m.loader === 1 && m.format === 1,
-  ).length;
-  const isCodeSplitEsm = esmModuleCount > 10;
-  process.stderr.write(
-    `[decode] bundle format: ${isCodeSplitEsm ? "code-split ESM" : "monolithic"} (${esmModuleCount} esm modules in manifest)\n`,
-  );
-
-  if (isCodeSplitEsm) {
-    spawnStep("resplit-esm", "node", ["src/resplit-esm.mjs", "extracted/", "resplit/"], bunDemincerDir);
+  if (manifest.sourceless) {
+    // Sourceless binary (bun >= ~2.1.358): every JS module has contLen=0; the
+    // app ships as V8 bytecode with no readable source. extract.mjs already
+    // carved the string table into _bun-strings.js. There is nothing to
+    // resplit/deobfuscate, so carry the extracted output (assets +
+    // _bun-strings.js) straight through to decoded/ for fingerprint extraction.
+    process.stderr.write(
+      "[decode] sourceless binary (JS modules without source): skipping resplit/deobfuscate; copying extracted/ to decoded/\n",
+    );
+    cpSync(path.join(bunDemincerDir, "extracted"), path.join(bunDemincerDir, "decoded"), {
+      recursive: true,
+    });
   } else {
-    spawnStep("resplit", "node", ["src/resplit.mjs", entryPath, "resplit/"], bunDemincerDir);
-  }
-  spawnStep(
-    "match-vendors",
-    "node",
-    [
-      "src/match-vendors.mjs",
-      "resplit/",
-      "--db",
-      "data/vendor-fingerprints-1000.json",
-      "--classify",
-    ],
-    bunDemincerDir,
-  );
-  // cp -r resplit/ decoded/  (spawnSync cp -r is fine; no shell)
-  cpSync(path.join(bunDemincerDir, "resplit"), path.join(bunDemincerDir, "decoded"), {
-    recursive: true,
-  });
-  spawnStep("deobfuscate", "node", ["src/deobfuscate.mjs", "--dir", "decoded/"], bunDemincerDir);
+    if (!entryRelPath) {
+      throw new Error("[decode] could not resolve entryPoint from extracted/manifest.json");
+    }
+    const entryPath = path.join("extracted", entryRelPath);
+    if (!existsSync(path.join(bunDemincerDir, entryPath))) {
+      throw new Error(`[decode] resolved entry point does not exist on disk: ${entryPath}`);
+    }
 
-  // Archive the three scratch dirs under versioned names.
+    // Bun has shipped two very different bundle shapes for the Claude Code CLI:
+    //   - monolithic: one file with thousands of inlined y()/h() CJS wrappers
+    //     (what resplit.mjs parses).
+    //   - code-split ESM (>= 2.1.259): the entry is a thin bootstrap and the
+    //     app is hundreds/thousands of separate real ES modules (chunk-*.js),
+    //     each with genuine import/export statements (what resplit-esm.mjs
+    //     parses, using the manifest's loader/format fields to pick them out).
+    // A code-split build has hundreds of loader=js/format=esm modules; a
+    // monolithic build has just a handful (the wrapper + a few small chunks).
+    const esmModuleCount = (manifest.modules ?? []).filter(
+      (m) => m.loader === 1 && m.format === 1,
+    ).length;
+    const isCodeSplitEsm = esmModuleCount > 10;
+    process.stderr.write(
+      `[decode] bundle format: ${isCodeSplitEsm ? "code-split ESM" : "monolithic"} (${esmModuleCount} esm modules in manifest)\n`,
+    );
+
+    if (isCodeSplitEsm) {
+      spawnStep("resplit-esm", "node", ["src/resplit-esm.mjs", "extracted/", "resplit/"], bunDemincerDir);
+    } else {
+      spawnStep("resplit", "node", ["src/resplit.mjs", entryPath, "resplit/"], bunDemincerDir);
+    }
+    spawnStep(
+      "match-vendors",
+      "node",
+      [
+        "src/match-vendors.mjs",
+        "resplit/",
+        "--db",
+        "data/vendor-fingerprints-1000.json",
+        "--classify",
+      ],
+      bunDemincerDir,
+    );
+    // cp -r resplit/ decoded/  (spawnSync cp -r is fine; no shell)
+    cpSync(path.join(bunDemincerDir, "resplit"), path.join(bunDemincerDir, "decoded"), {
+      recursive: true,
+    });
+    spawnStep("deobfuscate", "node", ["src/deobfuscate.mjs", "--dir", "decoded/"], bunDemincerDir);
+  }
+
+  // Archive the scratch dirs under versioned names. resplit/ is absent for
+  // sourceless binaries (the resplit stage is skipped), so guard each dir.
   for (const dir of ["extracted", "resplit", "decoded"]) {
     const src = path.join(bunDemincerDir, dir);
+    if (!existsSync(src)) continue;
     const dst = path.join(bunDemincerDir, `${dir}-${version}`);
     if (existsSync(dst)) rmSync(dst, { recursive: true, force: true });
     cpSync(src, dst, { recursive: true });
     rmSync(src, { recursive: true, force: true });
   }
-  process.stderr.write(`[archive] archived to extracted-${version}/ resplit-${version}/ decoded-${version}/\n`);
+  process.stderr.write(`[archive] archived extracted-${version}/ decoded-${version}/ (resplit-${version}/ when present)\n`);
 
   // Update the `decoded` symlink to point at the latest version.
   const decodedLink = path.join(bunDemincerDir, "decoded");

@@ -79,6 +79,35 @@ const TOOLS_DELIBERATELY_NOT_PORTED = {
   SubagentHandback: "auto-mode sub-agent final-report handoff — conduit's Task returns the sub-agent's final text directly",
 };
 
+// Model IDs that appear in the binary's string table but are not current
+// catalog entries: retired models and bare family aliases referenced by the
+// bundled migration/deprecation docs. Conduit's builtin catalog deliberately
+// keeps some retired models for provider-key recognition (allAnthropicModelIDs
+// in internal/commands/builtin.go), so these are not "missing models".
+const MODEL_IDS_LEGACY = new Set([
+  "claude-opus-4",
+  "claude-opus-4-0",
+  "claude-opus-4-1",
+  "claude-opus-4-1-20250805",
+  "claude-opus-4-20250514",
+  "claude-opus-3",
+  "claude-opus-3-20240229",
+  "claude-sonnet-4",
+  "claude-sonnet-4-0",
+  "claude-sonnet-4-20250514",
+  "claude-sonnet-3",
+  "claude-sonnet-3-20240229",
+  "claude-sonnet-3-5",
+  "claude-sonnet-3-5-20240620",
+  "claude-sonnet-3-5-20241022",
+  "claude-sonnet-3-7",
+  "claude-sonnet-3-7-20250219",
+  "claude-haiku-3",
+  "claude-haiku-3-20240307",
+  "claude-haiku-3-5",
+  "claude-haiku-3-5-20241022",
+]);
+
 // ── ANSI helpers ─────────────────────────────────────────────────────────────
 
 const isTTY = process.stdout.isTTY;
@@ -232,6 +261,25 @@ export function runVerify(opts) {
 
   const fp = JSON.parse(readFileSync(fingerprintPath, "utf8"));
   const co = extractConduitConstants(conduitDir);
+
+  // Live capture (history/<version>/live-capture.json) is observed wire data:
+  // the exact headers the real CLI sent. When the fingerprint can't extract a
+  // field statically (string-table mode), the capture supplies the upstream
+  // value so the comparison stays real.
+  const capturePath = path.join(path.dirname(fingerprintPath), "history", fp.version, "live-capture.json");
+  let capture = null;
+  if (existsSync(capturePath)) {
+    try {
+      capture = JSON.parse(readFileSync(capturePath, "utf8"));
+    } catch {
+      capture = null;
+    }
+  }
+  const capHeader = (name) => {
+    if (!capture?.headers_sent) return null;
+    const entry = Object.entries(capture.headers_sent).find(([k]) => k.toLowerCase() === name);
+    return entry ? entry[1] : null;
+  };
   const rows = [];
 
   // Version.
@@ -263,28 +311,39 @@ export function runVerify(opts) {
     );
   }
 
-  // SDK package version.
+  // SDK package version. Not extractable from sourceless binaries
+  // (extraction_mode=string-table); a live capture of the same version
+  // supplies the observed header instead. Missing from both sources is "not
+  // observed", not a drift, so treat it as OK rather than a false CHANGED.
+  const capSdk = capHeader("x-stainless-package-version");
+  const sdkUpstream = fp.sdk_package_version ?? capSdk;
   rows.push(
-    fp.sdk_package_version === co.sdkVersion
-      ? makeRow("OK", "sdk_package_version", fp.sdk_package_version, co.sdkVersion)
-      : makeRow("CHANGED", "sdk_package_version", fp.sdk_package_version, co.sdkVersion, "update SDKPackageVersion in internal/api/client.go"),
+    !sdkUpstream || sdkUpstream === co.sdkVersion
+      ? makeRow("OK", "sdk_package_version", sdkUpstream, co.sdkVersion,
+        sdkUpstream ? "live capture (observed header)"
+          : fp.extraction_mode === "string-table" ? "not extractable without JS source" : undefined)
+      : makeRow("CHANGED", "sdk_package_version", sdkUpstream, co.sdkVersion, "update SDKPackageVersion in internal/api/client.go"),
   );
 
-  // anthropic-version header.
+  // anthropic-version header (capture fallback as above).
+  const capAnthropicVersion = capHeader("anthropic-version");
+  const anthropicUpstream = fp.anthropic_version ?? capAnthropicVersion;
   rows.push(
-    fp.anthropic_version === co.anthropicVersion || !fp.anthropic_version
-      ? makeRow("OK", "anthropic-version", fp.anthropic_version, co.anthropicVersion)
-      : makeRow("CHANGED", "anthropic-version", fp.anthropic_version, co.anthropicVersion, "update AnthropicVersion in internal/api/client.go"),
+    !anthropicUpstream || anthropicUpstream === co.anthropicVersion
+      ? makeRow("OK", "anthropic-version", anthropicUpstream, co.anthropicVersion, anthropicUpstream ? "live capture (observed header)" : undefined)
+      : makeRow("CHANGED", "anthropic-version", anthropicUpstream, co.anthropicVersion, "update AnthropicVersion in internal/api/client.go"),
   );
 
   // Stainless runtime version (upstream uses process.version at runtime; conduit pins a literal).
   if (fp.stainless_runtime_version === "<<runtime:process.version>>") {
     rows.push(makeRow("DIVERGED", "stainless_runtime_version", "<<runtime>>", co.stainlessRuntimeVersion, "upstream reads process.version at runtime; conduit pins v22.0.0 (Bun node-compat version)"));
   } else {
+    const capStainless = capHeader("x-stainless-runtime-version");
+    const stainlessUpstream = fp.stainless_runtime_version ?? capStainless;
     rows.push(
-      !fp.stainless_runtime_version || fp.stainless_runtime_version === co.stainlessRuntimeVersion
-        ? makeRow("OK", "stainless_runtime_version", fp.stainless_runtime_version, co.stainlessRuntimeVersion)
-        : makeRow("CHANGED", "stainless_runtime_version", fp.stainless_runtime_version, co.stainlessRuntimeVersion, "update X-Stainless-Runtime-Version in internal/api/client.go"),
+      !stainlessUpstream || stainlessUpstream === co.stainlessRuntimeVersion
+        ? makeRow("OK", "stainless_runtime_version", stainlessUpstream, co.stainlessRuntimeVersion, stainlessUpstream ? "live capture (observed header)" : undefined)
+        : makeRow("CHANGED", "stainless_runtime_version", stainlessUpstream, co.stainlessRuntimeVersion, "update X-Stainless-Runtime-Version in internal/api/client.go"),
     );
   }
 
@@ -322,26 +381,54 @@ export function runVerify(opts) {
       : makeRow("CHANGED", "oauth_beta_header", upstreamOAuthBeta, conduitOAuthBeta, "update betaHeaders in internal/app/auth.go"),
   );
 
-  // Beta registry: betas in upstream registry vs conduit's sent list.
-  if (fp.beta_registry?.length) {
-    const { onlyInA: allNewUpstream, onlyInB: removedFromRegistry } = setDiff(fp.beta_registry, co.betaHeaders);
+  // Betas upstream vs conduit's sent list. A live capture carries the exact
+  // anthropic-beta header CC sent, which beats the string-table extraction
+  // (noisy concatenation) when present; otherwise fall back to the extracted
+  // registry.
+  const capBetaHdr = capHeader("anthropic-beta");
+  const captureBetas = capBetaHdr ? capBetaHdr.split(",").map((b) => b.trim()).filter(Boolean) : null;
+  const betaFromCapture = Boolean(captureBetas?.length);
+  const betaSource = betaFromCapture ? captureBetas : fp.beta_registry;
+  if (betaSource?.length) {
+    const { onlyInA: allNewUpstream, onlyInB: removedFromRegistry } = setDiff(betaSource, co.betaHeaders);
     const reviewed = allNewUpstream.filter((b) => b in BETAS_DELIBERATELY_NOT_SENT);
     const newUpstream = allNewUpstream.filter((b) => !(b in BETAS_DELIBERATELY_NOT_SENT));
     if (newUpstream.length) {
-      rows.push(makeRow("NEW", "betas in upstream registry (not sent by conduit)", newUpstream, [], "review — some are feature-gated; add always-on ones to betaHeaders in internal/app/auth.go"));
+      const stringMode = !betaFromCapture && fp.extraction_mode === "string-table";
+      rows.push(makeRow(
+        stringMode ? "DIVERGED" : "NEW",
+        betaFromCapture ? "betas CC sends (not sent by conduit)" : "betas in upstream registry (not sent by conduit)",
+        newUpstream,
+        [],
+        stringMode
+          ? "string-table mode: beta extraction is noisy (delimiter-less constants concatenate); review manually, or re-decode a source-bearing binary for a clean registry"
+          : "review: some are feature-gated; add always-on ones to betaHeaders in internal/app/auth.go",
+      ));
     }
     for (const b of reviewed) {
       rows.push(makeRow("DIVERGED", `beta not adopted: ${b}`, [b], [], BETAS_DELIBERATELY_NOT_SENT[b]));
     }
     if (removedFromRegistry.length) {
-      // Conduit intentionally sends more betas than the extractor finds in the
-      // upstream registry. The extractor only matches specific code patterns;
-      // many betas are present in upstream CC but aren't caught by the regex.
-      // Downgrade to DIVERGED (not a blocking wire incompatibility).
-      rows.push(makeRow("DIVERGED", "betas sent by conduit (not in upstream extracted registry)", removedFromRegistry, [], "conduit sends feature-enabling betas not found by extractor — verify periodically via mitmproxy capture"));
+      // Conduit sends betas the comparison source doesn't show. From a
+      // capture that means the captured request shape didn't carry them
+      // (model gating, or a stale conduit beta); from the extracted registry
+      // it usually means the regex missed them. Either way, not blocking.
+      rows.push(makeRow(
+        "DIVERGED",
+        betaFromCapture
+          ? "betas sent by conduit (not in CC's captured request)"
+          : "betas sent by conduit (not in upstream extracted registry)",
+        removedFromRegistry,
+        [],
+        betaFromCapture
+          ? "capture is one request shape (default model, plain main request); check whether these are model-gated or stale before removing"
+          : "conduit sends feature-enabling betas not found by extractor; verify periodically via mitmproxy capture",
+      ));
     }
     if (!newUpstream.length && !removedFromRegistry.length) {
-      rows.push(makeRow("OK", "beta_registry overlap", `${fp.beta_registry.length} upstream`, `${co.betaHeaders.length} sent by conduit`));
+      rows.push(makeRow("OK", "beta_registry overlap",
+        betaFromCapture ? `${betaSource.length} sent by CC (live capture)` : `${betaSource.length} upstream`,
+        `${co.betaHeaders.length} sent by conduit`));
     }
   }
 
@@ -351,6 +438,32 @@ export function runVerify(opts) {
     if (newScopes.length) rows.push(makeRow("NEW", "oauth_scopes (upstream only)", newScopes, [], "update ScopesAll in internal/auth/config.go"));
     if (removed.length) rows.push(makeRow("CHANGED", "oauth_scopes (conduit only)", [], removed));
     if (!newScopes.length && !removed.length) rows.push(makeRow("OK", "oauth_scopes", fp.oauth_scopes, co.scopesAll));
+  }
+
+  // Model catalog drift: model IDs embedded in the binary vs conduit's
+  // builtin catalog. Catches a new generation before anyone notices the
+  // picker is stale.
+  if (fp.model_ids?.length) {
+    const builtinGo = readSource(path.join(conduitDir, "internal", "catalog", "builtin.go"));
+    const builtinIds = new Set([...builtinGo.matchAll(/ID:\s*"(claude-[^"]+)"/g)].map((m) => m[1]));
+    const stripDate = (id) => id.replace(/-\d{8}$/, "");
+    const known = (id) =>
+      builtinIds.has(id) ||
+      builtinIds.has(stripDate(id)) ||
+      MODEL_IDS_LEGACY.has(id) ||
+      MODEL_IDS_LEGACY.has(stripDate(id));
+    const unknown = fp.model_ids.filter((id) => !known(id));
+    if (unknown.length) {
+      rows.push(makeRow(
+        "NEW",
+        "model IDs in binary not in conduit catalog",
+        unknown,
+        [],
+        "new generation? add to internal/catalog/builtin.go and internal/api/cost.go, then update Default/Fast/resolveModelName/accountModelNames",
+      ));
+    } else {
+      rows.push(makeRow("OK", "model catalog", `${fp.model_ids.length} model IDs in binary`, `${builtinIds.size} in conduit catalog`));
+    }
   }
 
   // Tool registry. Upstream API names vs conduit's Name() literals.
@@ -386,7 +499,16 @@ export function runVerify(opts) {
 
   // Discovered headers — broad scan for new header strings not in baseline.
   if (fp.discovered_headers?.length) {
-    rows.push(makeRow("NEW", "discovered headers (not in baseline)", fp.discovered_headers, [], "potential new headers detected via broad scan — review each; add to KNOWN_HEADERS in extract.mjs if benign"));
+    const stringMode = fp.extraction_mode === "string-table";
+    rows.push(makeRow(
+      stringMode ? "DIVERGED" : "NEW",
+      "discovered headers (not in baseline)",
+      fp.discovered_headers,
+      [],
+      stringMode
+        ? "string-table mode: header extraction is noisy (delimiter-less constants concatenate); review manually"
+        : "potential new headers found by a broad scan; review each and add benign ones to KNOWN_HEADERS in extract.mjs",
+    ));
   }
 
   // Render.

@@ -65,10 +65,11 @@ type Entry struct {
 // also safe to call concurrently with Append (e.g. from the agent loop and
 // an OnSubAgentUsage callback running concurrently).
 type Session struct {
-	mu         sync.Mutex
-	ID         string
-	ProjectDir string
-	FilePath   string
+	mu           sync.Mutex
+	resetPending bool
+	ID           string
+	ProjectDir   string
+	FilePath     string
 }
 
 // SessionMeta is a lightweight descriptor for a past session.
@@ -192,6 +193,15 @@ func New(cwd, sessionID string) (*Session, error) {
 
 // Append writes one entry to the JSONL file. Safe for concurrent use.
 func (s *Session) Append(entry Entry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.flushResetLocked(); err != nil {
+		return err
+	}
+	return s.appendLocked(entry)
+}
+
+func (s *Session) appendLocked(entry Entry) error {
 	entry.SessionID = s.ID
 	if entry.Timestamp == 0 {
 		entry.Timestamp = time.Now().UnixMilli()
@@ -200,8 +210,6 @@ func (s *Session) Append(entry Entry) error {
 	if err != nil {
 		return fmt.Errorf("session: marshal: %w", err)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	f, err := os.OpenFile(s.FilePath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("session: open: %w", err)
@@ -298,6 +306,30 @@ const EntryTypeCompactBoundary = "compact_boundary"
 // them.
 const EntryTypeReset = "session_reset"
 
+// QueueReset orders a clear before any later append without doing file I/O
+// in the UI update. Run the returned command even if no new turn arrives.
+func (s *Session) QueueReset() func() error {
+	s.mu.Lock()
+	s.resetPending = true
+	s.mu.Unlock()
+	return func() error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.flushResetLocked()
+	}
+}
+
+func (s *Session) flushResetLocked() error {
+	if !s.resetPending {
+		return nil
+	}
+	if err := s.appendLocked(Entry{Type: EntryTypeReset}); err != nil {
+		return err
+	}
+	s.resetPending = false
+	return nil
+}
+
 // AppendReset records that the conversation was cleared.
 func (s *Session) AppendReset() error {
 	return s.Append(Entry{Type: EntryTypeReset})
@@ -346,6 +378,9 @@ func (s *Session) AppendCompaction(summary string, history []api.Message, copied
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.flushResetLocked(); err != nil {
+		return err
+	}
 	f, err := os.OpenFile(s.FilePath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("session: compaction open: %w", err)
@@ -379,6 +414,9 @@ func (s *Session) Snapshot() int {
 func (s *Session) ReplaceHistory(msgs []api.Message, summary string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.flushResetLocked(); err != nil {
+		return err
+	}
 	// Read existing entries; keep everything that isn't a message or summary
 	// (custom-title, session_settings, cost — anything we might want later).
 	data, err := os.ReadFile(s.FilePath)
@@ -453,6 +491,9 @@ func (s *Session) ReplaceHistory(msgs []api.Message, summary string) error {
 func (s *Session) TruncateLines(n int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.flushResetLocked(); err != nil {
+		return err
+	}
 	data, err := os.ReadFile(s.FilePath)
 	if err != nil {
 		if os.IsNotExist(err) {

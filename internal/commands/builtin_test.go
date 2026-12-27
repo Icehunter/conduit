@@ -225,7 +225,7 @@ func TestRegisterModelCommand_ClaudeSelectionSwitchesProvider(t *testing.T) {
 	if result.Type != "provider-switch" || result.Provider == nil {
 		t.Fatalf("/model opus = %#v", result)
 	}
-	if result.Provider.Kind != "claude-subscription" || result.Provider.Model != "claude-opus-5-5" {
+	if result.Provider.Kind != "claude-subscription" || result.Provider.Model != "claude-opus-5-6" {
 		t.Fatalf("provider = %#v, want Claude Opus provider", result.Provider)
 	}
 }
@@ -251,7 +251,7 @@ func TestRegisterModelCommand_AnthropicSelectionSwitchesProvider(t *testing.T) {
 	if result.Type != "provider-switch" || result.Provider == nil {
 		t.Fatalf("/model opus = %#v", result)
 	}
-	if result.Provider.Kind != "anthropic-api" || result.Provider.Model != "claude-opus-5-5" || result.Provider.Account != "api@example.com" {
+	if result.Provider.Kind != "anthropic-api" || result.Provider.Model != "claude-opus-5-6" || result.Provider.Account != "api@example.com" {
 		t.Fatalf("provider = %#v, want Anthropic API Opus provider", result.Provider)
 	}
 
@@ -266,7 +266,7 @@ func TestRegisterModelCommand_AnthropicSelectionSwitchesProvider(t *testing.T) {
 	if !got.Items[0].Section || got.Items[0].Label != "Anthropic API · api@example.com" {
 		t.Fatalf("first picker item = %#v, want Anthropic API section", got.Items[0])
 	}
-	if got.Items[1].Value != "provider:anthropic-api.api@example.com.claude-fable-5-1" {
+	if got.Items[1].Value != "provider:anthropic-api.api@example.com.claude-opus-5-6" {
 		t.Fatalf("first model value = %q, want provider key", got.Items[1].Value)
 	}
 }
@@ -361,20 +361,27 @@ func TestResolveModelName(t *testing.T) {
 		in   string
 		want string
 	}{
-		{"opus", "claude-opus-5-5"},
-		{"OPUS", "claude-opus-5-5"},
+		{"opus", "claude-opus-5-6"},
+		{"OPUS", "claude-opus-5-6"},
+		{"opus5.6", "claude-opus-5-6"},
 		{"opus5", "claude-opus-5"},
 		{"opus-5", "claude-opus-5"},
 		{"opus5.5", "claude-opus-5-5"},
+		{"sonnet-5.6", "claude-sonnet-5-6"},
 		{"sonnet-5.5", "claude-sonnet-5-5"},
 		{"opus4.8", "claude-opus-4-8"},
 		{"opus-4.8", "claude-opus-4-8"},
-		{"fable", "claude-fable-5-1"},
+		{"fable", "claude-fable-5-2"},
+		{"fable5.2", "claude-fable-5-2"},
+		{"fable-5.2", "claude-fable-5-2"},
 		{"fable5.1", "claude-fable-5-1"},
 		{"fable-5.1", "claude-fable-5-1"},
 		{"fable5", "claude-fable-5"},
 		{"fable-5", "claude-fable-5"},
-		{"sonnet", "claude-sonnet-5-5"},
+		{"mythos", "claude-mythos-5-2"},
+		{"mythos5.2", "claude-mythos-5-2"},
+		{"sonnet", "claude-sonnet-5-6"},
+		{"sonnet5.6", "claude-sonnet-5-6"},
 		{"sonnet5", "claude-sonnet-5"},
 		{"sonnet-5", "claude-sonnet-5"},
 		{"sonnet4.6", "claude-sonnet-4-6"},
@@ -834,7 +841,7 @@ func TestRegisterModelCommand_RoleSelection(t *testing.T) {
 	if result.Role != settings.RolePlanning {
 		t.Fatalf("role = %q, want planning", result.Role)
 	}
-	if result.Provider == nil || result.Provider.Model != "claude-opus-5-5" {
+	if result.Provider == nil || result.Provider.Model != "claude-opus-5-6" {
 		t.Fatalf("provider = %#v, want opus provider", result.Provider)
 	}
 	if called {

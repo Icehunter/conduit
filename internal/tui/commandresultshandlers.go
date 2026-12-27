@@ -224,6 +224,7 @@ func (m Model) applyCompactResult(res commands.Result) (Model, tea.Cmd) {
 	if m.cfg.Loop != nil {
 		opts.RecoveryTools = m.cfg.Loop.RecoveryTools()
 	}
+	loop := m.cfg.Loop
 	sess := m.cfg.Session
 	onDisk := m.persistedCount
 	if sess != nil {
@@ -238,6 +239,9 @@ func (m Model) applyCompactResult(res commands.Result) (Model, tea.Cmd) {
 	})
 	return m, tea.Batch(setWindowTitleCmd("conduit · working"), func() tea.Msg {
 		defer cancel()
+		if loop != nil {
+			opts.CustomInstructions = loop.RunPreCompact(ctx, compact.KindManual, opts.CustomInstructions)
+		}
 		result, err := compact.CompactWithOptions(compactCtx, client, histCopy, opts)
 		if err != nil {
 			return compactDoneMsg{err: err}
@@ -756,11 +760,23 @@ func (m Model) applyRewind(res commands.Result) (Model, tea.Cmd) {
 	}
 
 	removed := 0
+	lenBefore := len(m.history)
+	dropToolChanges := func() {
+		for k := len(m.history); k > 0 && m.history[k-1].Role == "system"; k-- {
+			m.history = m.history[:k-1]
+		}
+	}
 	for i := 0; i < n && len(m.history) >= 2; i++ {
-		// Remove the last user+assistant pair from the API history.
-		m.history = m.history[:len(m.history)-2]
+		// Remove the last user+assistant pair from the API history, and any
+		// role:"system" tool-change message between the two.
+		m.history = m.history[:len(m.history)-1]
+		dropToolChanges()
+		if len(m.history) > 0 {
+			m.history = m.history[:len(m.history)-1]
+		}
 		removed++
 	}
+	linesRemoved := lenBefore - len(m.history)
 	// Drop any orphaned tool_use/tool_result pairs left by the slice.
 	m.history = session.FilterUnresolvedToolUses(m.history)
 	if m.cfg.Loop != nil {
@@ -785,9 +801,9 @@ func (m Model) applyRewind(res commands.Result) (Model, tea.Cmd) {
 	}
 
 	// Truncate the on-disk JSONL so /resume after /rewind reflects the new state.
-	// Each removed turn corresponds to 2 JSONL lines (user + assistant).
+	// Each removed message corresponds to one JSONL line.
 	if removed > 0 && m.cfg.Session != nil && linesBefore > 0 {
-		keep := linesBefore - removed*2
+		keep := linesBefore - linesRemoved
 		keep = max(keep, 0)
 		_ = m.cfg.Session.TruncateLines(keep)
 	}

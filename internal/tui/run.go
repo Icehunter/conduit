@@ -396,8 +396,7 @@ func Run(version, modelName string, loop *agent.Loop, extras ...any) error {
 		},
 		SetEffort: func(level string) {
 			live.SetEffortLevel(level)
-			budget := internalmodel.ThinkingBudgets[level]
-			loop.SetThinkingBudget(budget)
+			loop.SetEffort(level)
 		},
 		// /rename — persist a title to the session JSONL.
 		RenameSession: renameSession,

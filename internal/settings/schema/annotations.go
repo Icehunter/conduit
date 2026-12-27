@@ -136,6 +136,7 @@ func ConduitAnnotations() Annotations {
 		"ConduitConfig.OutputStyle":                 {Description: "Active output style name; built-ins are default, Explanatory and Learning, and custom styles come from output-style files."},
 		"ConduitConfig.Theme":                       {Description: "Active palette name: dark, light, dark-daltonized, light-daltonized, dark-ansi, light-ansi, or a custom name from themes."},
 		"ConduitConfig.UsageStatusEnabled":          {Description: "Show the Claude plan usage footer."},
+		"ConduitConfig.MessageThreads":              {Description: "Send only new messages to the Anthropic API and let it hold the rest of the conversation (message threads beta). The conversation stays in Anthropic's server memory for up to an hour and is not eligible for zero data retention.", Default: false},
 		"ConduitConfig.AgentTeams":                  {Description: "Enable agent teams."},
 		"ConduitConfig.ThemeOverrides":              {Description: "Per-field color tweaks on top of the named theme: lowercase palette field name to #RRGGBB or ANSI 0-15."},
 		"ConduitConfig.Themes":                      {Description: "Custom themes: theme name to a field map shaped like themeOverrides."},

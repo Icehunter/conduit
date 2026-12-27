@@ -53,6 +53,18 @@ func NewAPIClientForAccount(tok auth.PersistedTokens, wireVersion, account strin
 		"effort-2025-11-24",
 		"extended-cache-ttl-2025-04-11",
 		"cache-diagnosis-2026-04-07",
+		// 2.1.358 live capture (2026-12-25): CC sends these by default on a
+		// plain main request. fallback-credit is absent on haiku; the haiku
+		// denylist in internal/api/betas.go suppresses it there.
+		"per-turn-control-2026-07-01",
+		"mid-conversation-tool-changes-2026-07-01",
+		"inline-tools-2026-09-15",
+		"mid-conversation-system-clear-at-2026-08-21",
+		"fallback-credit-2026-06-01",
+		"thinking-binding-controls-2026-08-01",
+		"dangerous-tool-use-2026-10-15",
+		"afk-mode-2026-01-31",
+		"message-threads-2026-08-12",
 	}
 	if apiKey != "" {
 		betaHeaders = removeString(betaHeaders, "oauth-2025-04-20")

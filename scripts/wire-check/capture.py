@@ -92,7 +92,7 @@ def _conduit_betas() -> list[str]:
     try:
         text = CONDUIT_AUTH.read_text()
         # Find the betaHeaders slice
-        m = re.search(r'betaHeaders\s*=\s*\[\]string\{([^}]+)\}', text, re.DOTALL)
+        m = re.search(r'betaHeaders\s*:?=\s*\[\]string\{([^}]+)\}', text, re.DOTALL)
         if not m:
             return []
         items = re.findall(r'"([^"]+)"', m.group(1))

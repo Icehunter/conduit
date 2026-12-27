@@ -227,6 +227,15 @@
     },
     "HooksSettings": {
       "properties": {
+        "Notification": {
+          "items": {
+            "$ref": "#/$defs/HookMatcher"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "PostToolUse": {
           "description": "Run after a tool call completes.",
           "items": {
@@ -237,8 +246,26 @@
             "null"
           ]
         },
+        "PreCompact": {
+          "items": {
+            "$ref": "#/$defs/HookMatcher"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "PreToolUse": {
           "description": "Run before a tool call; can allow, deny, ask or rewrite its input.",
+          "items": {
+            "$ref": "#/$defs/HookMatcher"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "SessionEnd": {
           "items": {
             "$ref": "#/$defs/HookMatcher"
           },
@@ -259,6 +286,15 @@
         },
         "Stop": {
           "description": "Run when the agent finishes responding.",
+          "items": {
+            "$ref": "#/$defs/HookMatcher"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "SubagentStop": {
           "items": {
             "$ref": "#/$defs/HookMatcher"
           },

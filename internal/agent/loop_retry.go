@@ -33,11 +33,15 @@ const (
 // resets only after a response drains cleanly, so a stream that connects but
 // keeps failing runs out of retries.
 type requestRecovery struct {
-	stream, toolFlow, prefixLock int
+	stream, toolFlow, prefixLock, thread int
 	// rotationAbort is set when the API-layer retry handler gave up on a rate
 	// limit expecting the loop to rotate provider. Run clears it before each
 	// send.
 	rotationAbort bool
+	// sentThread is the thread mode of the request being sent, "" without one.
+	// noThread sends the next attempt without a thread.
+	sentThread string
+	noThread   bool
 }
 
 func (r *requestRecovery) reset() { *r = requestRecovery{} }
@@ -182,6 +186,15 @@ func (l *Loop) recoverConnect(ctx context.Context, err error, msgs []api.Message
 		// another conversation (compaction, resume, model swap). Strip from
 		// the block the server named and retry; fall back to stripping all
 		// thinking. Nothing to strip means the error is surfaced as-is.
+		//
+		// On a continue the server may count the block's position in the new
+		// messages only, so send the full conversation before stripping.
+		if rec.sentThread == "continue" {
+			l.thread.drop()
+			l.thread.resending = true
+			handler(retryEvent(c, err, 1, maxPrefixLockRecoveries, 0, false))
+			return msgs, true
+		}
 		if se := prefixLockRejection(err); se != nil && rec.prefixLock < maxPrefixLockRecoveries {
 			rec.prefixLock++
 			if healed, scope, ok := healPrefixLock(msgs, se.ThinkingMismatch, rec.prefixLock); ok {
@@ -194,9 +207,21 @@ func (l *Loop) recoverConnect(ctx context.Context, err error, msgs []api.Message
 		if recovered, ok := l.recoverOverflow(ctx, c, msgs, fs.run, handler); ok {
 			return recovered, true
 		}
+	case api.ClassThreadState:
+		// A message-thread problem: the thread expired, a fixed field changed,
+		// or the platform does not support threads. Replay or go stateless.
+		if l.recoverThread(*fs.client, err, rec, handler) {
+			return msgs, true
+		}
+	}
+	if l.retryWithoutThread(err, rec, handler) {
+		return msgs, true
 	}
 	if fs.tryRotate(c, err, handler) {
 		rec.stream = 0
+		// A thread belongs to one provider and organization; the new provider
+		// starts a fresh one.
+		l.resetThread()
 		return msgs, true
 	}
 	// A short rate limit the API layer gave up on only because it expected a
@@ -263,6 +288,9 @@ func (l *Loop) recoverDrain(ctx context.Context, err error, res streamResult, ms
 	}
 	if fs.tryRotate(c, err, handler) {
 		rec.stream = 0
+		// A thread belongs to one provider and organization; the new provider
+		// starts a fresh one.
+		l.resetThread()
 		return msgs, drainRetry, nil
 	}
 	return appendPartial(msgs, res.Blocks), drainFail, fmt.Errorf("agent: drain: %w", err)

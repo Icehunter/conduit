@@ -1,0 +1,99 @@
+{
+  "captured_at": "2026-12-25T07:33:19Z",
+  "method": "mitmproxy 8888 via HTTPS_PROXY",
+  "binary_version": "2.1.358",
+  "headers_sent": {
+    "Authorization": "(redacted)",
+    "User-Agent": "claude-cli/2.1.358 (external, sdk-cli)",
+    "X-Claude-Code-Session-Id": "e121f1d6-96e6-4480-98c2-34eb6fb8f48a",
+    "X-Stainless-Arch": "arm64",
+    "X-Stainless-Lang": "js",
+    "X-Stainless-OS": "MacOS",
+    "X-Stainless-Package-Version": "0.128.0",
+    "X-Stainless-Retry-Count": "0",
+    "X-Stainless-Runtime": "node",
+    "X-Stainless-Runtime-Version": "v26.12.1",
+    "X-Stainless-Timeout": "600",
+    "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,prompt-caching-scope-2026-01-05,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,inline-tools-2026-09-15,advisor-tool-2026-03-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,mid-conversation-system-clear-at-2026-08-21,effort-2025-11-24,fallback-credit-2026-06-01,dangerous-tool-use-2026-10-15,thinking-binding-controls-2026-08-01,afk-mode-2026-01-31,extended-cache-ttl-2025-04-11,cache-diagnosis-2026-04-07,message-threads-2026-08-12",
+    "anthropic-dangerous-direct-browser-access": "true",
+    "anthropic-version": "2023-06-01",
+    "x-app": "cli",
+    "x-claude-1p-request-class": "main",
+    "x-claude-code-prompt-id": "7a965e81-b8d4-4e2e-a75c-27d36993066a",
+    "x-claude-code-request-class": "main",
+    "x-claude-code-sandy-plover": "[]",
+    "x-client-request-id": "fc6bef4b-e36d-4fa3-8ab6-9e4b00c4f677"
+  },
+  "billing_header_example": "x-anthropic-billing-header: cc_version=2.1.358.f93; cc_entrypoint=sdk-cli; cch=68fc1; cc_prompt_id=7a965e81-b8d4-4e2e-a75c-27d36993066a; cc_turn_origin=sdk; cc_prompt_index=0; cc_turn_index=1; cc_exact_input=true;",
+  "billing_notes": {
+    "cc_version": "2.1.358",
+    "cc_version_suffix": "f93",
+    "cc_version_suffix_note": "SHA256('59cf53e54c78' + firstMsg[4,7,20] + '2.1.358').slice(0,3) — verify conduit's computeBillingSuffix('say the word hello and nothing else') matches 'f93'",
+    "cch": "68fc1 — per-request native substitution (not static per-build); decoded JS source literal is '00000'; see COMPATIBILITY.md 2.1.266 entry",
+    "cch_formula": "unknown — not in decoded JS source; baked into Bun binary at build time",
+    "cc_entrypoint": "sdk-cli"
+  },
+  "system_blocks": [
+    {
+      "index": 0,
+      "description": "billing header text",
+      "cache_control": null
+    },
+    {
+      "index": 1,
+      "description": "identity: You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+      "cache_control": null
+    },
+    {
+      "index": 2,
+      "description": "main system prompt (first 80 chars): '\\nYou are an agent working with the user toward their goals, using your own judgm'",
+      "cache_control": {
+        "type": "ephemeral",
+        "ttl": "1h",
+        "scope": "global"
+      }
+    },
+    {
+      "index": 3,
+      "description": "block 3: 'When you use a pronoun for someone — the user or anyone else'",
+      "cache_control": {
+        "type": "ephemeral",
+        "ttl": "1h"
+      }
+    }
+  ],
+  "conduit_diff": {
+    "X-Stainless-Runtime-Version": {
+      "conduit": "v26.3.0",
+      "upstream": "v26.12.1",
+      "action": "update StainlessRuntimeVersion in internal/api/client.go"
+    },
+    "cch": {
+      "conduit": "00000",
+      "upstream": "68fc1",
+      "action": "update BillingCch in internal/agent/systemprompt.go"
+    },
+    "betas_added": [
+      "advanced-tool-use-2025-11-20",
+      "advisor-tool-2026-03-01",
+      "afk-mode-2026-01-31",
+      "cache-diagnosis-2026-04-07",
+      "claude-code-20250219",
+      "context-management-2025-06-27",
+      "dangerous-tool-use-2026-10-15",
+      "effort-2025-11-24",
+      "extended-cache-ttl-2025-04-11",
+      "fallback-credit-2026-06-01",
+      "inline-tools-2026-09-15",
+      "interleaved-thinking-2025-05-14",
+      "message-threads-2026-08-12",
+      "mid-conversation-system-clear-at-2026-08-21",
+      "mid-conversation-tool-changes-2026-07-01",
+      "oauth-2025-04-20",
+      "per-turn-control-2026-07-01",
+      "prompt-caching-scope-2026-01-05",
+      "thinking-binding-controls-2026-08-01",
+      "thinking-token-count-2026-05-13"
+    ]
+  }
+}

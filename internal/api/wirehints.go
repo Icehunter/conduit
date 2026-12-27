@@ -163,7 +163,14 @@ func applyWireHints(h http.Header, hints *WireHints, firstPartyURL, hintsEnabled
 	}
 	if hints.RequestClass != "" {
 		h.Set("x-claude-code-request-class", hints.RequestClass)
+		// 2.1.358 capture: the first-party API also receives the same value
+		// under x-claude-1p-request-class. Same gating as the set above.
+		h.Set("x-claude-1p-request-class", hints.RequestClass)
 	}
+	// 2.1.358 capture: sent with an empty-list value on every hinted
+	// request. A bird-codename flag header; payload semantics are not
+	// visible in the sourceless binary.
+	h.Set("x-claude-code-sandy-plover", "[]")
 	if hints.AgentType != "" {
 		h.Set("x-claude-code-agent-type", escapeHintValue(hints.AgentType, ""))
 	}

@@ -58,6 +58,8 @@ func TestLoop_BillingContext(t *testing.T) {
 	c := api.NewClient(api.Config{BaseURL: srv.URL, AuthToken: "t"}, srv.Client())
 	lp := NewLoop(c, reg, LoopConfig{
 		Model: "m", MaxTokens: 1024, IsOAuthSubscription: true,
+		// This test asserts the billing block on every request; threaded
+		// continue requests omit system, so pin the stateless path.
 		System: []api.SystemBlock{{Type: "text", Text: BillingHeader}, {Type: "text", Text: "base"}},
 	})
 

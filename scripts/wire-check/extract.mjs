@@ -335,6 +335,8 @@ const KNOWN_HEADERS = new Set([
   "x-claude-code-compaction",
   "x-claude-code-context-compacted",
   "x-claude-code-prev-tool-durations",
+  "x-claude-1p-request-class", // 2.1.358 capture: mirrors x-claude-code-request-class for the first-party API; conduit sends the same value
+  "x-claude-code-sandy-plover", // 2.1.358 capture: bird-codename flag header; observed value "[]"
   "x-cc-compaction-request",
   "x-cc-context-compacted",
   // Response headers read by CC, not part of conduit's request shape (v2.1.280+).
@@ -445,6 +447,163 @@ function extractStainlessRuntime(files) {
   return null;
 }
 
+// String-table extraction for sourceless binaries (bun >= ~2.1.358). The app
+// ships as V8 bytecode with no readable JS source, so the quoted-string regexes
+// used in source mode don't apply. This pulls wire constants from the carved
+// string table (_bun-strings.js) with bare patterns. The table stores constants
+// concatenated without delimiters, so multi-word values (betas, headers) can
+// carry adjacent-string noise; verify.mjs treats a missing field as OK, so only
+// confidently-extractable values are set and the noisy lists are best-effort.
+// buildBetaVocabulary collects known-clean beta strings for decontaminating
+// string-table extraction: conduit's betaHeaders, every source-mode history
+// beta_registry, and every live-capture anthropic-beta list. Returned
+// longest-first so suffix cleaning prefers the longest vocabulary hit.
+function buildBetaVocabulary(historyDir, scriptDir) {
+  const vocab = new Set();
+  try {
+    const authGo = readFileSync(path.join(scriptDir, "..", "..", "internal", "app", "auth.go"), "utf8");
+    const betaBlockM = authGo.match(/betaHeaders\s*:?=\s*\[\]string\{([^}]+)\}/s);
+    if (betaBlockM) for (const bm of betaBlockM[1].matchAll(/"([^"]+)"/g)) vocab.add(bm[1]);
+  } catch {
+    // conduit source unreadable; the vocabulary just stays smaller
+  }
+  try {
+    for (const entry of readdirSync(historyDir)) {
+      const dir = path.join(historyDir, entry);
+      if (!statSync(dir).isDirectory()) continue;
+      const fpPath = path.join(dir, "wire-fingerprint.json");
+      if (existsSync(fpPath)) {
+        try {
+          const hfp = JSON.parse(readFileSync(fpPath, "utf8"));
+          if ((hfp.extraction_mode ?? "source") === "source" && Array.isArray(hfp.beta_registry)) {
+            for (const b of hfp.beta_registry) vocab.add(b);
+          }
+        } catch {
+          // malformed fingerprint; skip
+        }
+      }
+      const capPath = path.join(dir, "live-capture.json");
+      if (existsSync(capPath)) {
+        try {
+          const cap = JSON.parse(readFileSync(capPath, "utf8"));
+          const betaEntry = Object.entries(cap.headers_sent ?? {}).find(([k]) => k.toLowerCase() === "anthropic-beta");
+          if (betaEntry) for (const b of betaEntry[1].split(",")) if (b.trim()) vocab.add(b.trim());
+        } catch {
+          // malformed capture; skip
+        }
+      }
+    }
+  } catch {
+    // history dir unreadable
+  }
+  return [...vocab].sort((a, b) => b.length - a.length);
+}
+
+// cleanBySuffix returns the vocabulary entry that raw ends with, or raw
+// unchanged. The string table concatenates constants without delimiters, so a
+// match like "memclaude-code-20250219" is the known beta with junk in front.
+function cleanBySuffix(raw, vocab) {
+  for (const v of vocab) {
+    if (raw !== v && raw.endsWith(v)) return v;
+  }
+  return raw;
+}
+
+// extractModelIds collects Claude model IDs (claude-<family>-<n>[-<n>...])
+// from decoded text. The bundled catalog doc writes the current generation
+// with template placeholders ({{OPUS_ID}}), so a raw scan is the reliable
+// source. verify.mjs diffs the result against conduit's builtin catalog.
+function extractModelIds(texts) {
+  const ids = new Set();
+  for (const t of texts) {
+    if (!t.includes("claude-")) continue;
+    const re = /claude-(?:opus|sonnet|haiku|fable|mythos)-[0-9]+(?:-[0-9]+)*/g;
+    let mm;
+    while ((mm = re.exec(t)) !== null) ids.add(mm[0]);
+  }
+  return ids.size ? [...ids].sort() : null;
+}
+
+function extractStringTable(fingerprint, stringsPath, version, historyDir, scriptDir) {
+  const text = readFileSync(stringsPath, "utf8");
+  const datePattern = "(?:\\d{4}-\\d{2}-\\d{2}|\\d{8})";
+  let m;
+
+  // The detected binary version (from `claude -v`) equals the source-mode
+  // VERSION anchor value and is authoritative.
+  fingerprint.version = version;
+
+  // cch billing-header field (raw; the shared block below maps "00000" to the
+  // bun-macro sentinel, since the real value is a per-request native substitution).
+  const cchM = text.match(/cch=([0-9a-f]+);/);
+  if (cchM) fingerprint.cch = cchM[1];
+
+  // OAuth client id (UUID; rarely rotates). The table holds many UUIDs
+  // (request/message ids, nil placeholders); the client id is the one adjacent
+  // to the platform OAuth authorize URL.
+  const cidM = text.match(
+    /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})https:\/\/platform\.claude\.com\/oauth/,
+  );
+  if (cidM) fingerprint.client_id = cidM[1];
+
+  // oauth beta header (e.g. oauth-2025-04-20).
+  const oauthBetaM = text.match(new RegExp(`oauth-${datePattern}`));
+  if (oauthBetaM) fingerprint.oauth_beta_header = oauthBetaM[0];
+
+  // OAuth token endpoint.
+  const tokenUrlM = text.match(/https:\/\/platform\.claude\.com\/v1\/oauth\/token/);
+  if (tokenUrlM) fingerprint.token_url = tokenUrlM[0];
+
+  // Claude.ai authorize URL; upstream routes through the claude.com/cai bounce.
+  const authUrlM = text.match(/https:\/\/claude\.com\/cai\/oauth\/authorize/);
+  if (authUrlM) fingerprint.claude_ai_authorize_url = authUrlM[0];
+
+  // Beta registry: date-suffixed beta-like strings. Word groups must start with
+  // a letter so date hyphens (2026-04-07) aren't consumed as word parts; that
+  // splits adjacent constants at their dates. A vocabulary of known-clean beta
+  // strings decontaminates prefix concatenation: a raw match ending with a
+  // vocabulary entry is that entry with junk in front. Obvious model names
+  // (claude-3-*, claude-opus-*) are filtered. Noise that survives is reported
+  // as DIVERGED in string-table mode, not blocking.
+  const betaVocab = buildBetaVocabulary(historyDir, scriptDir);
+  const betaRe = new RegExp(`[a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*-${datePattern}`, "g");
+  const betas = new Set();
+  while ((m = betaRe.exec(text)) !== null) {
+    const b = cleanBySuffix(m[0], betaVocab);
+    if (/^claude-(\d|opus|sonnet|haiku)/.test(b)) continue; // model name, not a beta
+    betas.add(b);
+  }
+  if (betas.size) fingerprint.beta_registry = [...betas].sort();
+
+  // Discovered headers: bare namespaced substrings not already in the baseline.
+  // The greedy regex merges adjacent constants; a match that starts with a
+  // KNOWN_HEADERS entry is that header plus trailing junk, so fold it back.
+  const knownHeadersSorted = [...KNOWN_HEADERS].sort((a, b) => b.length - a.length);
+  const headerRe = /(?:anthropic|x-anthropic|x-claude)-[a-z][a-z0-9-]{2,50}/g;
+  const headers = new Set();
+  while ((m = headerRe.exec(text)) !== null) {
+    let h = m[0].toLowerCase();
+    for (const k of knownHeadersSorted) {
+      if (h !== k && h.startsWith(k)) {
+        h = k;
+        break;
+      }
+    }
+    if (KNOWN_HEADERS.has(h)) continue;
+    if (HEADER_PREFIX_SUPPRESS.some((re) => re.test(h))) continue;
+    if (/\d{4}-\d{2}-\d{2}$/.test(h)) continue;
+    if (h.endsWith("-")) continue;
+    headers.add(h);
+  }
+  if (headers.size) fingerprint.discovered_headers = [...headers].sort();
+
+  const modelIds = extractModelIds([text]);
+  if (modelIds) fingerprint.model_ids = modelIds;
+
+  fingerprint.string_table_note =
+    "sourceless binary: constants extracted from the carved string table. beta/header lists are best-effort: known betas and headers are recovered through vocabulary matching, unknown ones carry concatenation noise. tools, scopes, sdk_package_version and anthropic_version are not extractable without JS source; a live-capture.json for this version supplies observed header values to verify.";
+}
+
 export function runExtract(opts) {
   const { decodedDir, version, historyDir, scriptDir, outPath } = opts;
 
@@ -456,28 +615,50 @@ export function runExtract(opts) {
   const files = listDecodedFiles(decodedDir);
   process.stderr.write(`[extract] ${files.length} JS files\n`);
 
-  const anchors = loadAnchors(scriptDir);
   const fingerprint = {
     extracted_at: new Date().toISOString(),
     decoded_dir: decodedDir,
     binary_version: version,
   };
 
-  for (const [key, def] of Object.entries(anchors)) {
-    const val = extractSingleValue(files, def.anchor, def.regex, def.group);
-    fingerprint[key] = val;
-    if (!val) process.stderr.write(`[extract] WARN: could not extract ${key}\n`);
-  }
+  // Sourceless binaries (bun >= ~2.1.358) ship V8 bytecode with no readable JS
+  // source; the vendored extract.mjs carves the string table into
+  // _bun-strings.js. The quoted-string regexes below expect source syntax, so
+  // branch to a bare-string extractor for that case.
+  const stringsPath = path.join(decodedDir, "_bun-strings.js");
+  if (existsSync(stringsPath)) {
+    fingerprint.extraction_mode = "string-table";
+    process.stderr.write(`[extract] string-table mode (sourceless binary): extracting from ${stringsPath}\n`);
+    extractStringTable(fingerprint, stringsPath, version, historyDir, scriptDir);
+  } else {
+    fingerprint.extraction_mode = "source";
+    const anchors = loadAnchors(scriptDir);
+    for (const [key, def] of Object.entries(anchors)) {
+      const val = extractSingleValue(files, def.anchor, def.regex, def.group);
+      fingerprint[key] = val;
+      if (!val) process.stderr.write(`[extract] WARN: could not extract ${key}\n`);
+    }
 
-  fingerprint.billing_salt = extractBillingSalt(files);
-  fingerprint.billing_note =
-    'cc_version suffix is SHA256(billing_salt + firstMsg[4,7,20] + version).slice(0,3); cch is always "00000" for non-bedrock/vertex';
-  fingerprint.sdk_package_version = extractSDKVersion(files) ?? fingerprint.sdk_package_version;
-  fingerprint.stainless_runtime_version = extractStainlessRuntime(files);
-  fingerprint.beta_registry = extractBetaRegistry(files);
-  fingerprint.oauth_scopes = extractScopes(files);
-  fingerprint.tools = extractTools(files, decodedDir);
-  fingerprint.discovered_headers = discoverHeaders(files);
+    fingerprint.billing_salt = extractBillingSalt(files);
+    fingerprint.billing_note =
+      'cc_version suffix is SHA256(billing_salt + firstMsg[4,7,20] + version).slice(0,3); cch is always "00000" for non-bedrock/vertex';
+    fingerprint.sdk_package_version = extractSDKVersion(files) ?? fingerprint.sdk_package_version;
+    fingerprint.stainless_runtime_version = extractStainlessRuntime(files);
+    fingerprint.beta_registry = extractBetaRegistry(files);
+    fingerprint.oauth_scopes = extractScopes(files);
+    fingerprint.tools = extractTools(files, decodedDir);
+    fingerprint.discovered_headers = discoverHeaders(files);
+    const modelIds = extractModelIds(
+      files.map((f) => {
+        try {
+          return readFileSync(f, "utf8");
+        } catch {
+          return "";
+        }
+      }),
+    );
+    if (modelIds) fingerprint.model_ids = modelIds;
+  }
 
   // cch: decoded JS shows "00000" as the source literal (it's the value sent
   // for Vertex accounts). The real CLI substitutes it natively at runtime with

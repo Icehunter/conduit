@@ -10,12 +10,21 @@ import (
 // ≥8000 tokens is high, ≥2000 medium, anything else low. "" means thinking is
 // off and no effort is sent.
 func reasoningEffort(t *ThinkingConfig) string {
-	switch {
-	case t == nil || t.BudgetTokens <= 0:
+	if t == nil {
 		return ""
-	case t.BudgetTokens >= 8000:
+	}
+	return EffortForBudget(t.BudgetTokens)
+}
+
+// EffortForBudget maps a thinking token budget to the nearest effort level, ""
+// for no budget.
+func EffortForBudget(tokens int) string {
+	switch {
+	case tokens <= 0:
+		return ""
+	case tokens >= 8000:
 		return "high"
-	case t.BudgetTokens >= 2000:
+	case tokens >= 2000:
 		return "medium"
 	default:
 		return "low"

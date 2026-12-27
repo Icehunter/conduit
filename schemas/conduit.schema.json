@@ -251,6 +251,15 @@
     },
     "HooksSettings": {
       "properties": {
+        "Notification": {
+          "items": {
+            "$ref": "#/$defs/HookMatcher"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "PostToolUse": {
           "description": "Run after a tool call completes.",
           "items": {
@@ -261,8 +270,26 @@
             "null"
           ]
         },
+        "PreCompact": {
+          "items": {
+            "$ref": "#/$defs/HookMatcher"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "PreToolUse": {
           "description": "Run before a tool call; can allow, deny, ask or rewrite its input.",
+          "items": {
+            "$ref": "#/$defs/HookMatcher"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "SessionEnd": {
           "items": {
             "$ref": "#/$defs/HookMatcher"
           },
@@ -283,6 +310,15 @@
         },
         "Stop": {
           "description": "Run when the agent finishes responding.",
+          "items": {
+            "$ref": "#/$defs/HookMatcher"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "SubagentStop": {
           "items": {
             "$ref": "#/$defs/HookMatcher"
           },
@@ -651,6 +687,11 @@
       },
       "description": "Per-language-server overrides keyed by language key, e.g. \"go\" or \"typescript\".",
       "type": "object"
+    },
+    "messageThreads": {
+      "default": false,
+      "description": "Send only new messages to the Anthropic API and let it hold the rest of the conversation (message threads beta). The conversation stays in Anthropic's server memory for up to an hour and is not eligible for zero data retention.",
+      "type": "boolean"
     },
     "model": {
       "description": "Preferred model name.",

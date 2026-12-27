@@ -48,7 +48,15 @@ function parseArgs(argv) {
   }
 
   const repoRoot = path.resolve(scriptDir, "../..");
-  opts.bunDemincerDir ??= process.env.BUN_DEMINCER_DIR ?? path.resolve(repoRoot, "../bun-demincer");
+  // Prefer the vendored bun-demincer (scripts/wire-check/bun-demincer) so
+  // `make wire-claude` is self-contained; fall back to a sibling ../bun-demincer
+  // clone for development against upstream.
+  const vendoredDemincer = path.resolve(scriptDir, "bun-demincer");
+  const siblingDemincer = path.resolve(repoRoot, "../bun-demincer");
+  const defaultDemincer = existsSync(path.join(vendoredDemincer, "src", "extract.mjs"))
+    ? vendoredDemincer
+    : siblingDemincer;
+  opts.bunDemincerDir ??= process.env.BUN_DEMINCER_DIR ?? defaultDemincer;
   opts.conduitDir ??= repoRoot;
 
   return opts;
@@ -62,7 +70,8 @@ async function main() {
   if (!existsSync(opts.bunDemincerDir)) {
     process.stderr.write(
       `bun-demincer not found at ${opts.bunDemincerDir}\n` +
-      `Clone it or set --bun-demincer or BUN_DEMINCER_DIR env var.\n`,
+      `The vendored copy (scripts/wire-check/bun-demincer) is missing. ` +
+      `Restore it, or set --bun-demincer / BUN_DEMINCER_DIR to a bun-demincer checkout.\n`,
     );
     process.exit(1);
   }

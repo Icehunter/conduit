@@ -24,6 +24,42 @@ type MessageMeta struct {
 	Content    []json.RawMessage `json:"content"`
 	StopReason string            `json:"stop_reason"`
 	Usage      Usage             `json:"usage"`
+	// InputTransformations reports what the API did to the replayed thinking
+	// blocks on this request. Present on every response from a
+	// thinking-capable model when the thinking-binding-controls beta is sent:
+	// empty when nothing was dropped and nothing failed, otherwise one entry
+	// per affected block. Absent without the beta header.
+	InputTransformations []InputTransformation `json:"input_transformations,omitempty"`
+	// Diagnostics reports the result of server-side cache comparison when the
+	// request opted in with a diagnostics object. A null CacheMissReason means
+	// the comparison was not ready; a nil Diagnostics means nothing diverged
+	// before the last breakpoint, not that the cache hit.
+	Diagnostics *ResponseDiagnostics `json:"diagnostics,omitempty"`
+}
+
+// ResponseDiagnostics is the diagnostics object on a response.
+type ResponseDiagnostics struct {
+	CacheMissReason *CacheMissReason `json:"cache_miss_reason,omitempty"`
+}
+
+// CacheMissReason names where two requests diverged: model, system, tools, or
+// message history. previous_message_not_found and unavailable mean no
+// comparison was made.
+type CacheMissReason struct {
+	Type string `json:"type,omitempty"`
+}
+
+// InputTransformation is one entry of message_start's input_transformations.
+// Type is "thinking_dropped" (the block was removed) or
+// "thinking_mismatch_allowed" (the block failed the prefix check but reached
+// the model unchanged). Reason is prefix_binding_mismatch (the history
+// changed), model_binding_mismatch (the conversation switched to a model that
+// cannot read the block), or organization_binding_mismatch (the block came
+// from another account). Unrecognized types and reasons are ignored.
+type InputTransformation struct {
+	Type   string `json:"type"`
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
 }
 
 // Usage tracks input/output tokens. cache_* fields are present when prompt

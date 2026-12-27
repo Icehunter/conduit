@@ -13,6 +13,7 @@ func TestFilterBetasForModel(t *testing.T) {
 		"context-management-2025-06-27",
 		"context-1m-2025-08-07",
 		"effort-2025-11-24",
+		"fallback-credit-2026-06-01",
 	}
 
 	// All betas except context-1m, which is suppressed for non-[1m] models.
@@ -22,6 +23,7 @@ func TestFilterBetasForModel(t *testing.T) {
 		"interleaved-thinking-2025-05-14",
 		"context-management-2025-06-27",
 		"effort-2025-11-24",
+		"fallback-credit-2026-06-01",
 	}
 
 	tests := []struct {
@@ -54,11 +56,15 @@ func TestFilterBetasForModel(t *testing.T) {
 			want:  allBetas,
 		},
 		{
-			name:  "haiku strips context-1m and interleaved-thinking",
+			// Current haiku: strips context-1m and fallback-credit (absent
+			// from CC's own haiku request, 2.1.358 capture) but keeps
+			// interleaved-thinking (CC sends it to haiku-5-5, API accepts).
+			name:  "haiku strips context-1m and fallback-credit",
 			model: "claude-haiku-4-5-20251001",
 			want: []string{
 				"claude-code-20250219",
 				"oauth-2025-04-20",
+				"interleaved-thinking-2025-05-14",
 				"context-management-2025-06-27",
 				"effort-2025-11-24",
 			},
@@ -101,6 +107,7 @@ func TestFilterBetasForModel(t *testing.T) {
 			want: []string{
 				"claude-code-20250219",
 				"oauth-2025-04-20",
+				"interleaved-thinking-2025-05-14",
 				"context-management-2025-06-27",
 				"effort-2025-11-24",
 			},
@@ -134,32 +141,44 @@ func TestFilterBetasForModel_NilInput(t *testing.T) {
 }
 
 func TestFilterBetasForModel_HaikuBetasSuppressedInRequest(t *testing.T) {
-	// Integration-style: confirm that the two known-bad headers are absent
-	// for any model matching the haiku prefix, regardless of date suffix.
-	haikuModels := []string{
-		"claude-haiku-4-5-20251001",
-		"claude-3-5-haiku-20241022",
-		"claude-3-haiku-20240307",
-		"claude-haiku-4-5",
-	}
-	disallowed := []string{
-		"context-1m-2025-08-07",
-		"interleaved-thinking-2025-05-14",
+	// Integration-style: per-family denies from the 2.1.358 live capture.
+	// Current haiku (claude-haiku-5-5, the "--model haiku" target) accepts
+	// interleaved-thinking but not fallback-credit; legacy families keep the
+	// historical denies and also suppress fallback-credit (safe direction).
+	cases := []struct {
+		model      string
+		disallowed []string
+	}{
+		{"claude-haiku-5-5", []string{"context-1m-2025-08-07", "fallback-credit-2026-06-01"}},
+		{"claude-haiku-4-5", []string{"context-1m-2025-08-07", "fallback-credit-2026-06-01"}},
+		{"claude-haiku-4-5-20251001", []string{"context-1m-2025-08-07", "fallback-credit-2026-06-01"}},
+		{"claude-3-5-haiku-20241022", []string{"context-1m-2025-08-07", "interleaved-thinking-2025-05-14", "fallback-credit-2026-06-01"}},
+		{"claude-3-haiku-20240307", []string{"context-1m-2025-08-07", "interleaved-thinking-2025-05-14", "fallback-credit-2026-06-01"}},
 	}
 	betas := []string{
 		"claude-code-20250219",
 		"oauth-2025-04-20",
 		"interleaved-thinking-2025-05-14",
 		"context-1m-2025-08-07",
+		"fallback-credit-2026-06-01",
 	}
-	for _, model := range haikuModels {
-		got := filterBetasForModel(betas, model)
-		for _, bad := range disallowed {
+	for _, c := range cases {
+		got := filterBetasForModel(betas, c.model)
+		for _, bad := range c.disallowed {
 			for _, b := range got {
 				if b == bad {
-					t.Errorf("model %q: beta %q should be suppressed but was passed through", model, bad)
+					t.Errorf("model %q: beta %q should be suppressed but was passed through", c.model, bad)
 				}
 			}
 		}
 	}
+	// The capture shows CC sending interleaved-thinking to haiku-5-5; the
+	// current family must pass it through.
+	got := filterBetasForModel(betas, "claude-haiku-5-5")
+	for _, b := range got {
+		if b == "interleaved-thinking-2025-05-14" {
+			return
+		}
+	}
+	t.Errorf("claude-haiku-5-5: interleaved-thinking should be passed through (2.1.358 capture)")
 }

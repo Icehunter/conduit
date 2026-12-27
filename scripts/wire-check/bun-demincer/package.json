@@ -1,0 +1,15 @@
+{
+  "name": "conduit-bun-demincer",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Vendored bun-demincer pipeline for conduit wire-check (extract → resplit → match-vendors → deobfuscate). Trimmed to the dependencies the wire-check pipeline needs; see ../README.md.",
+  "dependencies": {
+    "@babel/generator": "^7.26.0",
+    "@babel/parser": "^7.26.0",
+    "@babel/traverse": "^7.26.0",
+    "@wakaru/unminify": "^0.2.2",
+    "lebab": "^3.2.0",
+    "prettier": "^3.4.0"
+  }
+}

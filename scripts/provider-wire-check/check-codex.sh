@@ -33,14 +33,14 @@ assert_contains "$stream_test" "TestStreamMessage_OpenAIResponsesCodexShape" "Co
 assert_contains "$stream_test" "TestStreamMessage_OpenAIResponsesAllowsMissingContentType" "Codex missing content-type SSE regression test"
 
 if optional_repo "$OPENCODE_REPO" "opencode"; then
-  codex_ts="${OPENCODE_REPO}/packages/opencode/src/plugin/openai/codex.ts"
-  openai_options="${OPENCODE_REPO}/packages/llm/src/providers/openai-options.ts"
+  codex_ts="${OPENCODE_REPO}/packages/core/src/plugin/provider/openai.ts"
+  openai_options="${OPENCODE_REPO}/packages/ai/src/providers/openai-options.ts"
   require_path "$codex_ts" "OpenCode Codex plugin"
   assert_contains "$codex_ts" "app_EMoamEEZ73f0CkXaXp7hrann" "OpenCode Codex OAuth client id reference"
-  assert_contains "$codex_ts" "CODEX_API_ENDPOINT = \"https://chatgpt.com/backend-api/codex/responses\"" "OpenCode Codex endpoint reference"
-  assert_contains "$codex_ts" "OAUTH_PORT = 1455" "OpenCode Codex fixed callback port reference"
+  assert_contains "$codex_ts" "codexBaseURL = \"https://chatgpt.com/backend-api/codex\"" "OpenCode Codex endpoint reference"
+  assert_contains "$codex_ts" "callbackPort = 1455" "OpenCode Codex fixed callback port reference"
   assert_contains "$codex_ts" "originator: \"opencode\"" "OpenCode Codex auth originator reference"
-  assert_contains "$codex_ts" "ChatGPT-Account-Id" "OpenCode Codex account header reference"
+  assert_contains "$codex_ts" "chatgpt-account-id" "OpenCode Codex account header reference"
   [[ -e "$openai_options" ]] && assert_contains "$openai_options" "store: false" "OpenCode Responses store=false option reference"
 fi
 

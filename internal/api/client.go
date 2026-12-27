@@ -29,9 +29,9 @@ const AnthropicVersion = "2023-06-01"
 const SDKPackageVersion = "0.128.0"
 
 // StainlessRuntimeVersion is the Node version the real CLI's Bun runtime
-// reports in X-Stainless-Runtime-Version (live-captured 2026-09-09 from
-// CC 2.1.266; see scripts/wire-check/history/2.1.266/live-capture.json).
-const StainlessRuntimeVersion = "v26.3.0"
+// reports in X-Stainless-Runtime-Version (live-captured 2026-12-25 from
+// CC 2.1.358; see scripts/wire-check/history/2.1.358/live-capture.json).
+const StainlessRuntimeVersion = "v26.12.1"
 
 // NewUUID returns a random RFC 4122 v4 UUID in canonical lowercase form.
 func NewUUID() string {
@@ -606,6 +606,7 @@ func newStatusError(resp *http.Response, raw []byte, rl string) *APIStatusError 
 	if err := json.Unmarshal(raw, &env); err == nil && env.Error.Type != "" {
 		e.Type = env.Error.Type
 		e.Message = env.Error.Message
+		e.Details = env.Error.Details
 		e.text = fmt.Sprintf("api: %d %s: %s: %s%s",
 			resp.StatusCode, http.StatusText(resp.StatusCode), env.Error.Type, env.Error.Message, rl)
 		return e

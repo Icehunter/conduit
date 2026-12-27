@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -240,6 +241,14 @@ type LoopConfig struct {
 	// Set via /effort command or CLAUDE_THINKING_BUDGET env var.
 	ThinkingBudget int
 
+	// Effort is the effort level for adaptive-only models (Opus 4.7+, Sonnet
+	// 5+, Haiku 5.5+, Fable/Mythos), where budget_tokens was removed. A level
+	// other than "normal" or empty goes out as output_config.effort with
+	// thinking:{type:"adaptive"}; the default level sends neither and the
+	// model default applies. Older models ignore it and use ThinkingBudget.
+	// Set via the /effort command.
+	Effort string
+
 	// NotifyOnComplete, when true, fires a desktop notification after each
 	// end_turn (not after tool-use turns). Mirrors the notifs hook behavior.
 	NotifyOnComplete bool
@@ -315,6 +324,15 @@ type LoopConfig struct {
 	// LastAssistantTime seeds the gap calculation on resume. If zero, the
 	// loop initializes from the first assistant response.
 	LastAssistantTime time.Time
+
+	// MessageThreads reports whether to use server-side message threads (the
+	// message-threads beta) on the first-party API: after the first request
+	// only new messages are sent. Read once per Run; nil means off. See
+	// loopthread.go.
+	MessageThreads func() bool
+
+	// Now is the clock for message-thread expiry; nil means time.Now.
+	Now func() time.Time
 
 	// BackgroundModel returns the model used for helper calls such as
 	// compaction, memory extraction, and Task sub-agents. Empty means use Model.
@@ -398,6 +416,32 @@ type Loop struct {
 	promptID       string
 	parentPromptID string
 	lastRequestID  string
+	// lastMessageID is the id of the most recent response message, sent back
+	// as diagnostics.previous_message_id so the API can compare consecutive
+	// requests and name where the cache prefix diverged. Empty on a
+	// conversation's first request.
+	lastMessageID string
+	// thread is this conversation's message-thread state (message-threads
+	// beta). It survives across Runs so a thread continues from one prompt to
+	// the next. Only Run touches it and a Loop runs one prompt at a time, so
+	// it needs no lock. Children start with the zero value and create their
+	// own thread. See loopthread.go.
+	thread threadState
+	// freezeState is this conversation's append-only tool freeze. Guarded by
+	// mu. Children start with the zero value and freeze their own list. See
+	// looptoolfreeze.go.
+	freezeState toolFreeze
+	// conversationReplaced is set when the caller swaps the conversation
+	// (/clear, /rewind, /compact, a session or account switch). The next Run
+	// consumes it and forgets what it knew about the previous one.
+	conversationReplaced atomic.Bool
+	// servingPromptIndex is the cc_prompt_index of the user prompt this loop
+	// serves (0-based, process-scoped). rootPromptCount assigns it on a root
+	// loop; a child inherits the parent's value so sub-agent requests bill
+	// under the same conversation turn (cc_turn_index = index+1).
+	servingPromptIndex     int
+	rootPromptCount        int
+	parentServingPromptIdx int
 	// Wire identity for the x-claude-code-* request hint headers (see
 	// api.WireHints). All empty on the root loop, which sends class "main".
 	// Set once at child construction, before the child runs.
@@ -582,6 +626,16 @@ func (l *Loop) SetThinkingBudget(budget int) {
 	l.cfg.ThinkingBudget = budget
 }
 
+// SetEffort updates the effort level and the matching token budget for
+// subsequent requests. Adaptive-only models use the effort level; older
+// models use the token budget.
+func (l *Loop) SetEffort(level string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.cfg.Effort = level
+	l.cfg.ThinkingBudget = internalmodel.ThinkingBudgets[level]
+}
+
 // GetThinkingBudget returns the current thinking budget.
 func (l *Loop) GetThinkingBudget() int {
 	l.mu.RLock()
@@ -669,6 +723,7 @@ func (l *Loop) SetClient(client *api.Client) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.client = client
+	l.conversationReplaced.Store(true)
 	l.compactFails.Store(0)
 	l.compactStuck.Store(0)
 }
@@ -732,6 +787,7 @@ func (l *Loop) SetSessionID(id string) {
 	changed := l.cfg.SessionID != id
 	l.cfg.SessionID = id
 	if changed {
+		l.conversationReplaced.Store(true)
 		l.pendingContextCompacted = ""
 		l.compactStuck.Store(0)
 	}
@@ -902,13 +958,18 @@ func (l *Loop) RunPrompt(ctx context.Context, prompt UserPrompt, messages []api.
 	// A root loop's Run is one user prompt; a child serves its parent's.
 	if l.parentPromptID != "" {
 		l.promptID = l.parentPromptID
+		l.servingPromptIndex = l.parentServingPromptIdx
 	} else {
 		l.promptID = api.NewUUID()
+		l.servingPromptIndex = l.rootPromptCount
+		l.rootPromptCount++
 	}
 	billingCtx := BillingContext{
 		PromptID:      l.promptID,
 		PrevRequestID: l.lastRequestID,
 		IsSubAgent:    l.subAgentLabel != "",
+		PromptIndex:   l.servingPromptIndex,
+		TurnIndex:     l.servingPromptIndex + 1,
 	}
 	rs := &runState{
 		client:         l.client,
@@ -916,6 +977,7 @@ func (l *Loop) RunPrompt(ctx context.Context, prompt UserPrompt, messages []api.
 		window:         l.cfg.ContextWindow,
 		system:         l.composeSystemLocked(),
 		thinkingBudget: l.cfg.ThinkingBudget,
+		effort:         l.cfg.Effort,
 	}
 	role := l.role
 	chainResolver := l.chainResolver
@@ -954,10 +1016,30 @@ func (l *Loop) RunPrompt(ctx context.Context, prompt UserPrompt, messages []api.
 		}
 	}()
 
+	if l.conversationReplaced.Swap(false) {
+		l.resetThread()
+		l.ResetToolFreeze()
+	}
+	threadsOn := l.cfg.MessageThreads != nil && l.cfg.MessageThreads()
+	if l.thread.inFlight {
+		l.thread.drop()
+	}
+
 	// Build tool definitions from registry.
-	tools := buildToolDefsFor(l.reg, rs.model)
+	currentTools := buildToolDefsFor(l.reg, rs.model)
 	if l.toolDefs != nil {
-		tools = l.toolDefs
+		currentTools = l.toolDefs
+	}
+	// Append-only tools: on the Anthropic wire for a model that accepts
+	// mid-conversation system messages, tools[] is frozen for the life of the
+	// conversation and changes go out as tool_addition / tool_removal blocks.
+	// Editing tools[] invalidates every thinking block minted before the
+	// change and busts the cache. See looptoolfreeze.go.
+	tools := currentTools
+	freezeClient, freezeModel := rs.client, rs.model
+	appendOnly := l.appendOnlyToolsEnabled(rs)
+	if appendOnly {
+		tools, msgs = l.freezeTools(rs, currentTools, msgs)
 	}
 
 	turn := 0
@@ -1047,8 +1129,23 @@ func (l *Loop) RunPrompt(ctx context.Context, prompt UserPrompt, messages []api.
 				if r := microcompact.ApplyWithOptions(msgs, lastAssistantTime, gap, keep,
 					microcompact.Options{LiveZoneBoundary: boundary}); r.Triggered {
 					msgs = r.Messages
+					// Compaction rewrote the conversation: the thread no longer
+					// matches. Drop it so the next request creates a new one.
+					l.resetThread()
 				}
 			}
+		}
+
+		// The tools and history this request sends. A provider rotation can land
+		// on a wire or model that takes no change blocks, so that request gets
+		// the current tools and a history without them.
+		reqTools, wireMsgs := tools, msgs
+		var toolChange []api.Message
+		useFreeze := appendOnly && rs.client == freezeClient && rs.model == freezeModel
+		if useFreeze {
+			toolChange = toolChanges(tools, msgs, currentTools)
+		} else {
+			reqTools, wireMsgs = currentTools, stripToolChanges(msgs)
 		}
 
 		reqSystem := rs.system
@@ -1070,41 +1167,85 @@ func (l *Loop) RunPrompt(ctx context.Context, prompt UserPrompt, messages []api.
 				reqSystem = updated
 			}
 		}
+		// Message-thread mode for this request. The fingerprint hashes
+		// rs.system, not reqSystem: the billing block (cc_prev_req) changes per
+		// request and would otherwise end the thread on every send. A session
+		// reminder travels in system, which a continue cannot carry.
+		thinking, outputConfig := thinkingForm(rs)
+		fp := threadFingerprint(rs.model, thinking, outputConfig, rs.system, reqTools)
+		useThreads := threadsOn && !rec.noThread && l.threadsActive(rs.client)
+		var threadCfg *api.ThreadConfig
+		var fresh []api.Message
+		if useThreads {
+			threadCfg = &api.ThreadConfig{Type: "create"}
+			if reminder == nil || !reminderPending {
+				if msgsToSend, ok := l.thread.newMessages(wireMsgs, fp); ok {
+					fresh = msgsToSend
+					threadCfg = &api.ThreadConfig{Type: "continue", PreviousMessageID: l.thread.id}
+				}
+			}
+		}
+
 		// Add cache_control breakpoints on the last N non-system messages.
 		// Anthropic allows 4 total cache breakpoints across system + tools + history.
 		// Count how many are already consumed by system blocks and the tool list so
 		// we don't exceed the limit. Work on a shallow-copy so the stored msgs slice
 		// is not mutated.
-		priorBP := countSystemBreakpoints(reqSystem, tools)
-		reqMsgs := applyHistoryBreakpoints(msgs, priorBP)
+		priorBP := countSystemBreakpoints(reqSystem, reqTools)
+
+		outSystem, outTools := reqSystem, reqTools
+		var reqMsgs []api.Message
+		switch {
+		case threadCfg == nil:
+			reqMsgs = applyHistoryBreakpoints(wireMsgs, priorBP)
+		case threadCfg.Type == "continue":
+			// The thread holds system and tools, and their breakpoints count
+			// again here.
+			outSystem, outTools = nil, nil
+			reqMsgs = applyBreakpoints(fresh, l.thread.createBP, 1)
+		default:
+			reqMsgs = applyBreakpoints(wireMsgs, priorBP, 1)
+			l.thread.createBP = priorBP
+		}
+		// Appended after the breakpoints are placed: the change is the last
+		// message of this request, where the API requires a tool_removal.
+		reqMsgs = append(slices.Clone(reqMsgs), toolChange...)
 
 		// Track the cached-prefix hash so future diagnostics can detect busts.
-		if sum := hashCachedPrefix(reqSystem, tools, reqMsgs); sum != 0 {
+		if sum := hashCachedPrefix(outSystem, outTools, reqMsgs); sum != 0 {
 			l.lastCachedPrefixHash = sum
 		}
 
-		req := &api.MessageRequest{
-			Model:     rs.model,
-			MaxTokens: rs.requestMaxTokens(l.cfg.MaxTokens),
-			System:    reqSystem,
-			Messages:  reqMsgs,
-			Stream:    true,
-			Tools:     tools,
-			Metadata:  l.cfg.Metadata,
-			Hints:     l.wireHints(billingCtx.PromptID, prevToolDurations, rs.contextCompacted, userTurn),
-		}
-		if rs.thinkingBudget > 0 {
-			req.Thinking = &api.ThinkingConfig{
-				Type:         "enabled",
-				BudgetTokens: rs.thinkingBudget,
-			}
+		// Diagnostics opts into server-side cache comparison on every request.
+		// previous_message_id is null until the first response arrives, then the
+		// last response's id, so the API can name where the prefix diverged.
+		var prevMsgID *string
+		if l.lastMessageID != "" {
+			id := l.lastMessageID
+			prevMsgID = &id
 		}
 
+		req := &api.MessageRequest{
+			Model:        rs.model,
+			MaxTokens:    rs.requestMaxTokens(l.cfg.MaxTokens),
+			System:       outSystem,
+			Messages:     reqMsgs,
+			Stream:       true,
+			Tools:        outTools,
+			Metadata:     l.cfg.Metadata,
+			Thinking:     thinking,
+			OutputConfig: outputConfig,
+			Thread:       threadCfg,
+			Diagnostics:  &api.RequestDiagnostics{PreviousMessageID: prevMsgID},
+			Hints:        l.wireHints(billingCtx.PromptID, prevToolDurations, rs.contextCompacted, userTurn),
+		}
 		// Pre-flight token estimate: len(JSON bytes) / 4 is a cheap proxy for
 		// token count. If it exceeds the model's context window, compact before
 		// sending — a single-turn blowup would hit a hard API error otherwise.
+		// Estimate against the full stored conversation: on a continue the request
+		// is only the delta, but the model sees the thread plus the delta.
 		if l.cfg.MicroCompact {
-			if raw, err := json.Marshal(req.Messages); err == nil {
+			if raw, err := json.Marshal(msgs); err == nil {
 				estimatedTokens := len(raw) / 4
 				cw := rs.window
 				if cw <= 0 {
@@ -1121,14 +1262,36 @@ func (l *Loop) RunPrompt(ctx context.Context, prompt UserPrompt, messages []api.
 					if seed.IsZero() {
 						seed = time.Now().Add(-time.Hour)
 					}
-					// Use reqMsgs (which has breakpoints applied) to determine the
-					// live-zone boundary so we don't bust the cached prefix.
-					boundary := liveZoneBoundary(reqMsgs)
+					// Compute the live-zone boundary against the full conversation
+					// with create-style breakpoints so we don't bust the cached prefix.
+					boundary := liveZoneBoundary(applyHistoryBreakpoints(msgs, priorBP))
 					if r := microcompact.ApplyWithOptions(msgs, seed, 0, keep,
 						microcompact.Options{LiveZoneBoundary: boundary}); r.Triggered {
 						msgs = r.Messages
-						reqMsgs = applyHistoryBreakpoints(msgs, priorBP)
+						// Compaction rewrote the conversation: the thread no longer
+						// matches. Drop it and send the full compacted conversation.
+						l.resetThread()
+						outSystem = reqSystem
+						outTools = reqTools
+						// Microcompaction rewrites tool results only, so
+						// toolChange still holds.
+						wireMsgs = msgs
+						if !useFreeze {
+							wireMsgs = stripToolChanges(msgs)
+						}
+						wantBP := historyBreakpoints
+						if useThreads {
+							wantBP = 1
+						}
+						reqMsgs = append(slices.Clone(applyBreakpoints(wireMsgs, priorBP, wantBP)), toolChange...)
+						req.System = outSystem
+						req.Tools = outTools
 						req.Messages = reqMsgs
+						if useThreads {
+							threadCfg = &api.ThreadConfig{Type: "create"}
+							req.Thread = threadCfg
+							l.thread.createBP = priorBP
+						}
 					}
 				}
 			}
@@ -1158,6 +1321,12 @@ func (l *Loop) RunPrompt(ctx context.Context, prompt UserPrompt, messages []api.
 			return ev.Delay <= maxRateLimitWait
 		})
 		rec.rotationAbort = false
+		rec.sentThread = ""
+		if threadCfg != nil {
+			rec.sentThread = threadCfg.Type
+			l.thread.countThread(threadCfg, reqMsgs)
+			l.thread.inFlight = true
+		}
 		stream, err := rs.client.StreamMessage(streamCtx, req)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -1235,6 +1404,7 @@ func (l *Loop) RunPrompt(ctx context.Context, prompt UserPrompt, messages []api.
 				if !ttsr.IsRepetition(ttsrErr.Rule) {
 					ttsrFires++ // the repetition guard bounds itself
 				}
+				l.thread.drop()  // the server may still finish the reply that was cut off
 				userTurn = false // the retry's trailing message is conduit's, not the user's
 				correction := ttsrErr.Rule.Correction
 				msgs = append(msgs, api.Message{
@@ -1254,24 +1424,45 @@ func (l *Loop) RunPrompt(ctx context.Context, prompt UserPrompt, messages []api.
 				continue
 			}
 
+			sent := len(msgs)
 			recovered, outcome, rerr := l.recoverDrain(ctx, err, res, msgs, &rec, fs, handler)
 			msgs = recovered
+			if outcome != drainRetry {
+				msgs = recordToolChange(msgs, sent, toolChange)
+			}
 			if outcome == drainRetry {
 				sameRequest = true
 				continue
 			}
 			return msgs, rerr
 		}
+		if rec.noThread {
+			l.thread.giveUp = true // it worked without a thread
+		}
 		rec.reset()
 		rs.contextCompacted = ""
 		lastAssistantTime = time.Now()
+		// Remember this response's message id for the next request's
+		// diagnostics.previous_message_id. Only Run touches it, no lock.
+		if res.MessageID != "" {
+			l.lastMessageID = res.MessageID
+		}
 		if ttsrWatcher != nil && hasToolUse(res.Blocks) {
 			l.deliverTTSRWarnings(ttsrWatcher)
 		}
 
 		var act stopAction
 		var stopErr error
+		sent := len(msgs)
 		msgs, act, stopErr = l.handleStop(ctx, msgs, res, &stop, rs, handler)
+		msgs = recordToolChange(msgs, sent, toolChange)
+		if threadCfg != nil {
+			after := msgs
+			if !useFreeze {
+				after = stripToolChanges(msgs)
+			}
+			l.recordThread(threadCfg, fp, after, len(wireMsgs)+len(toolChange), res)
+		}
 		switch act {
 		case stopFail:
 			return msgs, stopErr
@@ -1507,18 +1698,26 @@ const maxCacheBreakpoints = 4
 //
 // The function never mutates the input slice or any existing ContentBlock.
 func applyHistoryBreakpoints(msgs []api.Message, priorBreakpoints int) []api.Message {
+	return applyBreakpoints(msgs, priorBreakpoints, historyBreakpoints)
+}
+
+// historyBreakpoints is how many history messages carry a cache breakpoint. A
+// threaded request marks only the last: the thread keeps the earlier ones.
+const historyBreakpoints = 2
+
+// applyBreakpoints marks the last want messages, within the API's limit.
+func applyBreakpoints(msgs []api.Message, priorBreakpoints, want int) []api.Message {
 	if len(msgs) == 0 {
 		return msgs
 	}
 	ephemeral := &api.CacheControl{Type: "ephemeral"}
 
 	// How many history breakpoints can we place within the limit?
-	const wantHistory = 2
 	budget := maxCacheBreakpoints - priorBreakpoints
 	if budget <= 0 {
 		return msgs
 	}
-	allowed := min(budget, wantHistory)
+	allowed := min(budget, want)
 	if priorBreakpoints+allowed > maxCacheBreakpoints {
 		allowed = maxCacheBreakpoints - priorBreakpoints
 	}
@@ -1613,4 +1812,29 @@ func countSystemBreakpoints(system []api.SystemBlock, tools []api.ToolDef) int {
 		}
 	}
 	return n
+}
+
+// thinkingForm returns the thinking and output_config fields for a request,
+// which follow the model generation and the wire dialect. On the Anthropic
+// Messages API, adaptive-only models (Opus 4.7+, Sonnet 5+, Haiku 5.5+,
+// Fable/Mythos) answer budget_tokens with a 400: effort goes out as
+// output_config.effort with thinking:{type:"adaptive"}, and the default level
+// sends neither. A bare token budget (CLAUDE_THINKING_BUDGET) becomes the
+// nearest effort level there. Older models and every other wire keep
+// budget_tokens, which the OpenAI transports map to reasoning_effort.
+func thinkingForm(rs *runState) (*api.ThinkingConfig, *api.OutputConfig) {
+	if !rs.client.SpeaksAnthropicMessages() || !internalmodel.AdaptiveThinkingOnly(rs.model) {
+		if rs.thinkingBudget <= 0 {
+			return nil, nil
+		}
+		return &api.ThinkingConfig{Type: "enabled", BudgetTokens: rs.thinkingBudget}, nil
+	}
+	effort := rs.effort
+	if effort == "" || effort == "normal" {
+		effort = api.EffortForBudget(rs.thinkingBudget)
+	}
+	if effort == "" {
+		return nil, nil
+	}
+	return &api.ThinkingConfig{Type: "adaptive"}, &api.OutputConfig{Effort: effort}
 }

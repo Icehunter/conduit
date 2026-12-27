@@ -37,9 +37,12 @@ func TestResolve_AnthropicModelTakesPrecedence(t *testing.T) {
 	}
 }
 
-func TestDefault_IsFable5_1(t *testing.T) {
-	if Default != "claude-fable-5-1" {
-		t.Errorf("Default = %q, want claude-fable-5-1", Default)
+func TestDefault_IsOpus5_6(t *testing.T) {
+	if Default != "claude-opus-5-6" {
+		t.Errorf("Default = %q, want claude-opus-5-6", Default)
+	}
+	if Fast != "claude-sonnet-5-6" {
+		t.Errorf("Fast = %q, want claude-sonnet-5-6", Fast)
 	}
 }
 
@@ -59,6 +62,9 @@ func TestUsableContext(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// Hermetic: an ambient CLAUDE_CODE_AUTO_COMPACT_WINDOW (e.g. leaked
+			// from a Claude Code session) would cap the expected windows.
+			t.Setenv("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "")
 			got := UsableContext(tt.model, tt.reservedOutput)
 			if got < tt.wantMin {
 				t.Errorf("UsableContext() = %d, want >= %d", got, tt.wantMin)
@@ -112,6 +118,9 @@ func TestContextWindowFor(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.model, func(t *testing.T) {
+			// Hermetic: an ambient CLAUDE_CODE_AUTO_COMPACT_WINDOW (e.g. leaked
+			// from a Claude Code session) would cap the expected windows.
+			t.Setenv("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "")
 			got := ContextWindowFor(tt.model)
 			if got != tt.want {
 				t.Errorf("ContextWindowFor(%q) = %d, want %d", tt.model, got, tt.want)
@@ -216,6 +225,93 @@ func TestContextWindowForReported(t *testing.T) {
 	for _, tt := range tests {
 		if got := ContextWindowFor(tt.name); got != tt.want {
 			t.Errorf("ContextWindowFor(%q) = %d, want %d", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestAdaptiveThinkingOnly(t *testing.T) {
+	tests := []struct {
+		model string
+		want  bool
+	}{
+		// Adaptive-only: Opus 4.7+, Sonnet 5+, Haiku 5.5+, Fable/Mythos.
+		{"claude-opus-4-7", true},
+		{"claude-opus-4-8", true},
+		{"claude-opus-5", true},
+		{"claude-opus-5-5", true},
+		{"claude-opus-5-6", true},
+		{"claude-opus-5-6[1m]", true},
+		{"claude-sonnet-5", true},
+		{"claude-sonnet-5-5", true},
+		{"claude-sonnet-5-6", true},
+		{"claude-haiku-5-5", true},
+		{"claude-fable-5", true},
+		{"claude-fable-5-2", true},
+		{"claude-mythos-5", true},
+		{"CLAUDE-OPUS-5-6", true},
+		// Older Claude keeps the manual budget_tokens form.
+		{"claude-opus-4-5", false},
+		{"claude-opus-4-6", false},
+		{"claude-sonnet-4-5", false},
+		{"claude-sonnet-4-6", false},
+		{"claude-haiku-4-5", false},
+		{"claude-haiku-4-5-20251001", false},
+		{"claude-3-5-sonnet", false},
+		// Non-Claude models are never adaptive-only.
+		{"gpt-5", false},
+		{"gpt-4o", false},
+		{"o3", false},
+		{"openai/gpt-5", false},
+		{"openrouter/anthropic/claude-opus-5-6", true},
+		{"anthropic/claude-sonnet-4-6", false},
+		{"qwen3-coder", false},
+		{"llama-3.1-70b", false},
+		{"", false},
+		{"claude-", false},
+	}
+	for _, tt := range tests {
+		if got := AdaptiveThinkingOnly(tt.model); got != tt.want {
+			t.Errorf("AdaptiveThinkingOnly(%q) = %v, want %v", tt.model, got, tt.want)
+		}
+	}
+}
+
+func TestSupportsSystemMessages(t *testing.T) {
+	tests := []struct {
+		model string
+		want  bool
+	}{
+		// Current generation accepts mid-conversation system messages.
+		{"claude-opus-5", true},
+		{"claude-opus-5-5", true},
+		{"claude-opus-5-6", true},
+		{"claude-opus-4-8", true},
+		{"claude-fable-5", true},
+		{"claude-fable-5-2", true},
+		{"claude-mythos-5", true},
+		{"claude-mythos-5-2", true},
+		{"claude-sonnet-5-5", true},
+		{"claude-sonnet-5-6", true},
+		{"claude-haiku-5-5", true},
+		{"anthropic/claude-opus-5-6", true},
+		// Claude Sonnet 5 is the documented exception.
+		{"claude-sonnet-5", false},
+		// Older models take tool changes in the top-level fields.
+		{"claude-opus-4-7", false},
+		{"claude-opus-4-6", false},
+		{"claude-opus-4-5", false},
+		{"claude-sonnet-4-6", false},
+		{"claude-haiku-4-5", false},
+		{"claude-3-5-sonnet", false},
+		// Non-Claude.
+		{"gpt-5", false},
+		{"openai/gpt-5", false},
+		{"qwen3-coder", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		if got := SupportsSystemMessages(tt.model); got != tt.want {
+			t.Errorf("SupportsSystemMessages(%q) = %v, want %v", tt.model, got, tt.want)
 		}
 	}
 }

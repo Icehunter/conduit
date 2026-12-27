@@ -1,5 +1,7 @@
 # Project working memory
 
+- Queue session boundaries before returning a Bubble Tea command. A new turn can persist before that command runs. Exercise this ordering in clear/resume tests.
+
 - Verified-local-coding work: docs/superpowers/plans/2026-10-07-verified-local-coding.md tracks implementation and checks.
 - This project work has no Jira ticket (explicit user instruction, 2026-10-07). Do not ask again for this scope.
 - Qwen may be offline during development; use MCP/API fixtures. The authorized single-endpoint Qwen3.8-27B MCP smoke passed on 2026-10-08; multi-endpoint load distribution remains fixture-tested only.

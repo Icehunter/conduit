@@ -947,7 +947,10 @@ func TestLoop_MessageAssembly_ToolUseResultPairing(t *testing.T) {
 	reg := tool.NewRegistry()
 	reg.Register(&fakeTool{name: "Bash", result: "output"})
 	c := api.NewClient(api.Config{BaseURL: srv.URL, AuthToken: "test"}, srv.Client())
-	lp := NewLoop(c, reg, LoopConfig{Model: "m", MaxTokens: 1024, System: []api.SystemBlock{{Type: "text", Text: "s"}}})
+	lp := NewLoop(c, reg, LoopConfig{
+		Model: "m", MaxTokens: 1024,
+		System: []api.SystemBlock{{Type: "text", Text: "s"}},
+	})
 
 	_, err := lp.Run(context.Background(), []api.Message{
 		{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: "go"}}},

@@ -27,17 +27,57 @@ type MessageRequest struct {
 	Tools     []ToolDef      `json:"tools,omitempty"`
 	Metadata  map[string]any `json:"metadata,omitempty"`
 	// Thinking enables extended thinking (interleaved-thinking-2025-05-14 beta).
-	// When non-nil, sent as {"type":"enabled","budget_tokens":N}.
+	// The manual form is {"type":"enabled","budget_tokens":N}; adaptive-only
+	// models take {"type":"adaptive"} with the budget omitted.
 	Thinking *ThinkingConfig `json:"thinking,omitempty"`
+	// OutputConfig carries response-shaping parameters. Effort controls
+	// thinking depth on models where adaptive thinking replaced budget_tokens.
+	OutputConfig *OutputConfig `json:"output_config,omitempty"`
+	// Thread references a server-side message thread (message-threads-2026-08-12
+	// beta). Nil sends the request stateless. A continue request carries only
+	// the new messages and omits System and Tools; the thread holds the rest.
+	Thread *ThreadConfig `json:"thread,omitempty"`
+	// Diagnostics opts into server-side cache comparison: the API names where
+	// two requests diverged in the response's diagnostics.cache_miss_reason.
+	// Set on every request; PreviousMessageID is null on the first and the
+	// previous response's id after that.
+	Diagnostics *RequestDiagnostics `json:"diagnostics,omitempty"`
 	// Hints are per-request client-hint headers; never part of the body.
 	Hints *WireHints `json:"-"`
 }
 
+// RequestDiagnostics is the diagnostics object on a request. PreviousMessageID
+// is nil on a conversation's first request (sent as JSON null) and the
+// previous response's id thereafter.
+type RequestDiagnostics struct {
+	PreviousMessageID *string `json:"previous_message_id"`
+}
+
 // ThinkingConfig enables the extended thinking feature.
 // Reference: interleaved-thinking-2025-05-14 beta, effort-2025-11-24 beta.
+// Type is "enabled" with a BudgetTokens for the manual form, or "adaptive"
+// with the budget omitted on models that removed budget_tokens.
 type ThinkingConfig struct {
-	Type         string `json:"type"`          // always "enabled"
-	BudgetTokens int    `json:"budget_tokens"` // token budget for thinking
+	Type         string `json:"type"`
+	BudgetTokens int    `json:"budget_tokens,omitempty"`
+}
+
+// OutputConfig carries response-shaping parameters. Effort is one of
+// "low", "medium", "high" or "max" (some models also accept "xhigh"); it is
+// the only thinking-depth control on adaptive-only models. The effort
+// parameter is GA on 4.6+; the effort-2025-11-24 beta header is redundant
+// there but harmless.
+type OutputConfig struct {
+	Effort string `json:"effort,omitempty"`
+}
+
+// ThreadConfig references a server-side message thread. Type is "create" (the
+// first request stores the full conversation under the response id) or
+// "continue" (only the new messages are sent; PreviousMessageID is the id of
+// the last stored response). Reference: message-threads-2026-08-12 beta.
+type ThreadConfig struct {
+	Type              string `json:"type"`
+	PreviousMessageID string `json:"previous_message_id,omitempty"`
 }
 
 // SystemBlock is one block of the multi-block `system` field.
@@ -69,6 +109,19 @@ type ToolDef struct {
 	// Set on the last ToolDef so the system+tools block is cached as a unit.
 	CacheControl *CacheControl `json:"cache_control,omitempty"`
 
+	// EagerInputStreaming asks the API to emit tool-input deltas as the model
+	// produces them instead of buffering and validating the whole parameter
+	// first. Set on custom tools for streamed requests so large inputs (Write
+	// and Edit file bodies) show progress instead of a silent gap.
+	EagerInputStreaming bool `json:"eager_input_streaming,omitempty"`
+
+	// DeferLoading declares the tool without expanding its schema until the
+	// model references it. A defer_loading tool is excluded from the thinking
+	// prefix check until referenced, so it can appear or disappear without
+	// invalidating earlier thinking. Used for tools hidden at conversation
+	// start (rarely-used or not-yet-enabled) so the tools array stays stable.
+	DeferLoading bool `json:"defer_loading,omitempty"`
+
 	// Extra holds additional native-tool fields (e.g. max_uses, allowed_domains).
 	// Keys from Extra are merged into the JSON output via custom MarshalJSON.
 	Extra map[string]any `json:"-"`
@@ -93,6 +146,12 @@ func (td ToolDef) MarshalJSON() ([]byte, error) {
 	if td.CacheControl != nil {
 		m["cache_control"] = td.CacheControl
 	}
+	if td.EagerInputStreaming {
+		m["eager_input_streaming"] = true
+	}
+	if td.DeferLoading {
+		m["defer_loading"] = true
+	}
 	for k, v := range td.Extra {
 		m[k] = v
 	}
@@ -103,8 +162,15 @@ func (td ToolDef) MarshalJSON() ([]byte, error) {
 
 // Message is one turn in the conversation.
 type Message struct {
-	Role    string         `json:"role"` // "user" | "assistant"
+	Role    string         `json:"role"` // "user" | "assistant" | "system"
 	Content []ContentBlock `json:"content"`
+
+	// ClearAt marks a mid-conversation role:"system" message as turn-scoped:
+	// it renders for one turn, then stays in the transcript cleared (no input
+	// tokens, not cache-eligible; cache_control on it is a 400). Value is
+	// "next_user_message". Requires the mid-conversation-system-clear-at beta.
+	// Empty for persistent system and tool-change messages.
+	ClearAt string `json:"clear_at,omitempty"`
 
 	// ProviderKind/Provider are conduit-only transcript metadata. They are
 	// deliberately excluded from API JSON so resumed local/provider turns stay
@@ -170,6 +236,21 @@ type ContentBlock struct {
 	// ServerContent holds the nested content blocks returned by the server tool.
 	// Serialized as "content" by MarshalJSON when IsServerToolResult() is true.
 	ServerContent []ContentBlock `json:"-"`
+
+	// type=tool_addition or tool_removal (blocks inside a mid-conversation
+	// role:"system" message). Tool is the {"type":"tool_definition",...} or
+	// {"type":"tool_reference",...} wrapper. Serialized as "tool".
+	Tool *ToolBlock `json:"-"`
+}
+
+// ToolBlock is the tool field of a tool_addition or tool_removal content
+// block. Type is "tool_definition" (carrying the full Definition that defines
+// or replaces a tool) or "tool_reference" (carrying the Name of a tool already
+// declared in tools[], used by tool_removal to withdraw it by reference).
+type ToolBlock struct {
+	Type       string   `json:"type"`
+	Name       string   `json:"name,omitempty"`       // tool_reference
+	Definition *ToolDef `json:"definition,omitempty"` // tool_definition
 }
 
 // IsServerToolResult reports whether the block is one of the API-managed
@@ -235,6 +316,12 @@ func (cb ContentBlock) MarshalJSON() ([]byte, error) {
 		} else {
 			m["input"] = json.RawMessage("{}")
 		}
+	case "tool_addition", "tool_removal":
+		// Both carry a tool field: a definition (addition) or a reference
+		// (removal). The top-level name stays empty for both.
+		if cb.Tool != nil {
+			m["tool"] = cb.Tool
+		}
 	}
 	if cb.ToolUseID != "" {
 		m["tool_use_id"] = cb.ToolUseID
@@ -283,6 +370,16 @@ func (cb *ContentBlock) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(data, &raw); err == nil {
 			cb.ServerContent = raw.Content
 		}
+	case "tool_addition", "tool_removal":
+		// The "tool" field is json:"-" on the struct, so decode it explicitly
+		// to round-trip mid-conversation tool-change blocks through saved
+		// history.
+		var raw struct {
+			Tool *ToolBlock `json:"tool"`
+		}
+		if err := json.Unmarshal(data, &raw); err == nil {
+			cb.Tool = raw.Tool
+		}
 	}
 	return nil
 }
@@ -329,8 +426,20 @@ type APIErrorEnvelope struct {
 
 // APIError is the inner error body.
 type APIError struct {
-	Type    string `json:"type"`
-	Message string `json:"message"`
+	Type    string        `json:"type"`
+	Message string        `json:"message"`
+	Details *ErrorDetails `json:"details,omitempty"`
+}
+
+// ErrorDetails is the error.details object on an API error. error_code names
+// one cause inside error.type with a stable string ("enforced_spend_limit_reached"
+// on a 429 that is the monthly spend cap, "thread_not_found" on an expired
+// message thread). The set grows; callers fall back to Type on a missing or
+// unknown code. Unsupported names the feature a thread_unsupported_request
+// rejected; treat an unrecognized value as "send without thread".
+type ErrorDetails struct {
+	ErrorCode   string `json:"error_code,omitempty"`
+	Unsupported string `json:"unsupported,omitempty"`
 }
 
 // ThinkingMismatch is the parsed `anthropic-thinking-prefix-mismatch` response
@@ -354,6 +463,8 @@ type APIStatusError struct {
 	Status  int
 	Type    string
 	Message string
+	// Details is the error.details object when the response carried one.
+	Details *ErrorDetails
 	// ThinkingMismatch is non-nil when the response carried a parseable
 	// anthropic-thinking-prefix-mismatch header.
 	ThinkingMismatch *ThinkingMismatch
@@ -371,6 +482,15 @@ type APIStatusError struct {
 }
 
 func (e *APIStatusError) Error() string { return e.text }
+
+// ErrorCode returns error.details.error_code, or "" when the response carried
+// no details or no code. Mirrors the Go SDK's apierr.ErrorCode().
+func (e *APIStatusError) ErrorCode() string {
+	if e == nil || e.Details == nil {
+		return ""
+	}
+	return e.Details.ErrorCode
+}
 
 // IsPrefixLockRejection reports whether the error is the strict prefix-lock
 // 400 — a replayed thinking block whose signature belongs to another

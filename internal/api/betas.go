@@ -8,19 +8,28 @@ import "strings"
 //
 // Keep entries in alphabetical order by model prefix for readability.
 var modelBetaDenylist = map[string][]string{
-	// Haiku does not support the 1M-context or interleaved-thinking betas;
-	// sending them causes the API to reject the request outright.
+	// Current haiku (claude-haiku-5-5, the "--model haiku" target of the
+	// 2.1.358 capture): context-1m is rejected outright when sent;
+	// fallback-credit was absent from CC's own haiku request.
+	// interleaved-thinking used to be denied here too, but the 2.1.358
+	// capture shows CC sending it to haiku-5-5 and the API accepting it,
+	// so it is no longer suppressed for the current family.
 	"claude-haiku": {
 		"context-1m-2025-08-07",
-		"interleaved-thinking-2025-05-14",
+		"fallback-credit-2026-06-01",
 	},
+	// Legacy haiku families: no capture evidence either way, so the
+	// historical denies stay and fallback-credit is suppressed too (the
+	// safe direction: dropping an optional beta beats a 400).
 	"claude-3-haiku": {
 		"context-1m-2025-08-07",
 		"interleaved-thinking-2025-05-14",
+		"fallback-credit-2026-06-01",
 	},
 	"claude-3-5-haiku": {
 		"context-1m-2025-08-07",
 		"interleaved-thinking-2025-05-14",
+		"fallback-credit-2026-06-01",
 	},
 }
 

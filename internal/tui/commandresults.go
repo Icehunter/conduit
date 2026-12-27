@@ -359,20 +359,37 @@ func (m Model) applyCommandResult(res commands.Result) (Model, tea.Cmd) {
 		m.wakePending = false
 		m.promptRow = 0
 		m.screening, m.screened, m.replayingSubmit = false, nil, false
-		if m.cfg.Loop != nil {
-			m.cfg.Loop.ForgetContextCompacted()
+		lp := m.cfg.Loop
+		if lp != nil {
+			lp.ForgetContextCompacted()
 			// Notifications queued for the old conversation must not start a
 			// turn in the new one.
-			m.cfg.Loop.DrainInjected()
-			m.cfg.Loop.ClearSteer()
+			lp.DrainInjected()
+			lp.ClearSteer()
+			// The conversation restarts, so the frozen tool list and its
+			// announced deltas are stale; the next request re-freezes from the
+			// current registry.
+			lp.ResetToolFreeze()
 		}
 		m.refreshViewport()
 		// The session keeps appending to the same file: mark where the
 		// conversation restarts so /resume does not bring the old one back.
-		if sess := m.cfg.Session; sess != nil {
-			return m, func() tea.Msg { return sessionResetDoneMsg{err: sess.AppendReset()} }
+		// The SessionEnd hooks run off the Update loop so their exec never
+		// blocks it.
+		var reset func() error
+		if m.cfg.Session != nil {
+			reset = m.cfg.Session.QueueReset()
 		}
-		return m, nil
+		return m, func() tea.Msg {
+			var done sessionResetDoneMsg
+			if reset != nil {
+				done.err = reset()
+			}
+			if lp != nil {
+				lp.RunSessionEnd(context.Background(), "clear")
+			}
+			return done
+		}
 	case "exit":
 		m.quitConfirm = &quitConfirmState{selected: 1}
 		m.refreshViewport()

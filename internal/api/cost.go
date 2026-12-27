@@ -26,16 +26,23 @@ var modelPrices = []struct {
 	prefix string
 	price  perMillionTokenPrice
 }{
+	{"claude-fable-5-2", perMillionTokenPrice{8.00, 40.00, 0.20, nil, 0}},
 	{"claude-fable-5-1", perMillionTokenPrice{10.00, 50.00, 0.25, nil, 0}},
 	{"claude-fable", perMillionTokenPrice{10.00, 50.00, 0, nil, 0}},
+	{"claude-mythos-5-2", perMillionTokenPrice{8.00, 40.00, 0.20, nil, 0}},
 	{"claude-mythos-5-1", perMillionTokenPrice{10.00, 50.00, 0.25, nil, 0}},
 	{"claude-mythos", perMillionTokenPrice{10.00, 50.00, 0, nil, 0}},
+	{"claude-opus-5-6", perMillionTokenPrice{4.00, 20.00, 0.20, nil, 0}},
 	{"claude-opus-5-5", perMillionTokenPrice{4.00, 20.00, 0.20, nil, 0}},
 	{"claude-opus-5", perMillionTokenPrice{5.00, 25.00, 0, nil, 0}},
 	{"claude-opus-4-1", perMillionTokenPrice{15.00, 75.00, 0, nil, 0}},
 	{"claude-opus-4-0", perMillionTokenPrice{15.00, 75.00, 0, nil, 0}},
 	{"claude-opus-4-2025", perMillionTokenPrice{15.00, 75.00, 0, nil, 0}}, // Opus 4.0 dated first-party ID
 	{"claude-opus-4", perMillionTokenPrice{5.00, 25.00, 0, nil, 0}},
+	// 2.1.358 catalog doc: sonnet 5.5 and 5.6 read cache at $0.10 (5% of
+	// input), not the 10% family default.
+	{"claude-sonnet-5-6", perMillionTokenPrice{2.00, 10.00, 0.10, nil, 0}},
+	{"claude-sonnet-5-5", perMillionTokenPrice{2.00, 10.00, 0.10, nil, 0}},
 	{"claude-sonnet-5", perMillionTokenPrice{2.00, 10.00, 0, nil, 0}},
 	{"claude-sonnet-4", perMillionTokenPrice{3.00, 15.00, 0, nil, 0}},
 	{"claude-haiku-5-5", perMillionTokenPrice{0.10, 0.50, 0.01,

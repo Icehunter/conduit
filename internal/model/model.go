@@ -42,15 +42,17 @@ func SetDefault(name string) {
 
 // Default is the hardcoded fallback model.
 //
-// Conduit tracks CC's default (claude-fable-5-1), the most capable
-// widely-released model as of CC 2.1.259. Fable 5 (the prior point release)
-// was previously restricted by US government policy but has since been
-// re-enabled, and remains in the catalog as a selectable model.
-const Default = "claude-fable-5-1"
+// Conduit tracks CC's default. As of CC 2.1.358 that is the current Opus,
+// claude-opus-5-6: the bundled model-catalog doc calls it "the default
+// model", the bootstrap request carries model=claude-opus-5-6, and a
+// clean-environment capture of `claude -p` defaults to it. The most capable
+// model (claude-fable-5-2) remains a selectable catalog entry.
+const Default = "claude-opus-5-6"
 
 // Fast is the faster/cheaper model used when /fast is active.
-// Mirrors getSmallFastModel() — latest_per_family.sonnet in the CC 2.1.292 bundle.
-const Fast = "claude-sonnet-5-5"
+// Mirrors getSmallFastModel(): latest_per_family.sonnet in the CC 2.1.358
+// bundle, which is claude-sonnet-5-6.
+const Fast = "claude-sonnet-5-6"
 
 // MaxTokens is the default max_tokens value for /v1/messages.
 // Real CC uses 16000 for the main loop; we match that.
@@ -63,6 +65,83 @@ var ThinkingBudgets = map[string]int{
 	"normal": 0,
 	"high":   8000,
 	"max":    16000,
+}
+
+// parseClaudeModel extracts the family and version from a Claude model ID.
+// It strips the "[1m]" suffix, a vendor prefix ("openrouter/anthropic/..."),
+// and the "claude-" prefix. family is "opus", "sonnet", "haiku", "fable" or
+// "mythos"; major and minor are the leading numeric segments (a trailing date
+// segment is ignored). found is false for an unknown family or unparseable ID.
+func parseClaudeModel(modelID string) (family string, major, minor int, found bool) {
+	n := strings.ToLower(strings.TrimSuffix(modelID, "[1m]"))
+	if i := strings.LastIndex(n, "/"); i >= 0 {
+		n = n[i+1:]
+	}
+	n = strings.TrimPrefix(n, "claude-")
+	family, rest, ok := strings.Cut(n, "-")
+	if !ok {
+		return "", 0, 0, false
+	}
+	switch family {
+	case "opus", "sonnet", "haiku", "fable", "mythos":
+	default:
+		return "", 0, 0, false
+	}
+	parts := strings.Split(rest, "-")
+	if len(parts) > 0 {
+		major, _ = strconv.Atoi(parts[0])
+	}
+	if len(parts) > 1 {
+		minor, _ = strconv.Atoi(parts[1])
+	}
+	return family, major, minor, true
+}
+
+// AdaptiveThinkingOnly reports whether the model takes the adaptive thinking
+// form (output_config.effort with thinking:{type:"adaptive"}) instead of the
+// manual budget_tokens form. True for Opus 4.7+, Sonnet 5+, Haiku 5.5+ and
+// the Fable/Mythos families, where budget_tokens was removed. Older or
+// unrecognized models return false and keep the token budget.
+func AdaptiveThinkingOnly(modelID string) bool {
+	family, major, minor, ok := parseClaudeModel(modelID)
+	if !ok {
+		return false
+	}
+	switch family {
+	case "fable", "mythos":
+		return true
+	case "opus":
+		return major >= 5 || (major == 4 && minor >= 7)
+	default: // sonnet, haiku
+		return major >= 5
+	}
+}
+
+// SupportsSystemMessages reports whether the model accepts mid-conversation
+// role:"system" messages: tool_addition / tool_removal blocks and turn-scoped
+// clear_at reminders. These are the append-only forms that change tools or
+// instructions without editing the frozen prefix, so earlier thinking keeps
+// verifying. False for Claude Sonnet 5 and every model older than it, which
+// take tool and instruction changes in the top-level system and tools fields
+// instead. The matrix is the mid-conversation tool-changes support list; it
+// is deliberately narrower than AdaptiveThinkingOnly (Opus 4.7 takes adaptive
+// thinking but is not on the system-message list).
+func SupportsSystemMessages(modelID string) bool {
+	family, major, minor, ok := parseClaudeModel(modelID)
+	if !ok {
+		return false
+	}
+	switch family {
+	case "fable", "mythos":
+		return true
+	case "opus":
+		return major >= 5 || (major == 4 && minor >= 8)
+	case "sonnet":
+		return major > 5 || (major == 5 && minor >= 5)
+	case "haiku":
+		return major >= 5
+	}
+	return false
 }
 
 // Context window and auto-compact constants mirroring autoCompact.ts / context.ts.

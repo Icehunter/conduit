@@ -43,6 +43,17 @@ func rawStatusErr(status int, body string) *APIStatusError {
 	return newStatusError(testResponse(status), []byte(body), "")
 }
 
+// apiStatusErrCode is apiStatusErr for an envelope that carries
+// error.details with an error_code, and optionally unsupported.
+func apiStatusErrCode(status int, errType, msg, code, unsupported string) *APIStatusError {
+	details := &ErrorDetails{ErrorCode: code, Unsupported: unsupported}
+	body, _ := json.Marshal(APIErrorEnvelope{
+		Type:  "error",
+		Error: APIError{Type: errType, Message: msg, Details: details},
+	})
+	return newStatusError(testResponse(status), body, "")
+}
+
 func TestClassify(t *testing.T) {
 	const msgURL = "https://api.anthropic.com/v1/messages"
 	transient := func(reason string) Classified { return Classified{Class: ClassTransient, Reason: reason} }
@@ -290,6 +301,79 @@ func TestClassify(t *testing.T) {
 	}
 }
 
+// TestClassify_ErrorDetails covers the error.details.error_code signals:
+// recognized codes win over status-based classification, unknown or missing
+// codes fall back to status and type, 402 is a billing problem, and the
+// thread codes map to ClassThreadState for loop recovery.
+func TestClassify_ErrorDetails(t *testing.T) {
+	tests := []struct {
+		name      string
+		err       error
+		wantClass ErrorClass
+		wantWhy   string
+		retryable bool
+	}{
+		{"402 billing_error",
+			apiStatusErr(402, "billing_error", "Credit balance is too low"),
+			ClassBilling, ReasonBilling, false},
+		{"429 spend cap is billing, not a rate limit",
+			apiStatusErrCode(429, "rate_limit_error", "Monthly spend limit reached", errorCodeSpendCap, ""),
+			ClassBilling, ReasonBilling, false},
+		{"429 unknown error code falls back to rate limit",
+			apiStatusErrCode(429, "rate_limit_error", "slow down", "schema_compilation_rate_limit_exceeded", ""),
+			ClassRateLimited, ReasonRateLimit, true},
+		{"404 thread_not_found",
+			apiStatusErrCode(404, "not_found_error", "Thread not found", errorCodeThreadNotFound, ""),
+			ClassThreadState, ReasonThreadNotFound, false},
+		{"404 model not found without details unchanged",
+			apiStatusErr(404, "not_found_error", "model: claude-nope does not exist"),
+			ClassInvalidRequest, ReasonModelNotFound, false},
+		{"400 thread_fingerprint_mismatch",
+			apiStatusErrCode(400, "invalid_request_error", "Fixed fields changed mid-thread", errorCodeThreadMismatch, ""),
+			ClassThreadState, ReasonThreadMismatch, false},
+		{"400 thread_unsupported_request",
+			apiStatusErrCode(400, "invalid_request_error", "Feature not supported with threads", errorCodeThreadUnsupported, "compaction"),
+			ClassThreadState, ReasonThreadUnsupported, false},
+		{"400 server_thread_unsupported",
+			apiStatusErrCode(400, "invalid_request_error", "Platform does not support threads", errorCodeServerThreadUnsup, ""),
+			ClassThreadState, ReasonThreadUnsupported, false},
+		{"400 thread_already_continued",
+			apiStatusErrCode(400, "invalid_request_error", "Thread already continued", errorCodeThreadAlreadyContinued, ""),
+			ClassThreadState, ReasonThreadStale, false},
+		{"400 thread_continue_in_flight",
+			apiStatusErrCode(400, "invalid_request_error", "Another request is in flight", errorCodeThreadInFlight, ""),
+			ClassThreadState, ReasonThreadInFlight, false},
+		{"stream billing_error", &sse.Error{Type: "billing_error", Message: "Credit balance is too low"},
+			ClassBilling, ReasonBilling, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Classify(tt.err)
+			if got.Class != tt.wantClass || got.Reason != tt.wantWhy {
+				t.Errorf("Classify() = %v/%v, want %v/%v", got.Class, got.Reason, tt.wantClass, tt.wantWhy)
+			}
+			if got.Retryable() != tt.retryable {
+				t.Errorf("Retryable() = %v, want %v", got.Retryable(), tt.retryable)
+			}
+		})
+	}
+}
+
+func TestAPIStatusErrorErrorCode(t *testing.T) {
+	e := apiStatusErrCode(404, "not_found_error", "gone", errorCodeThreadNotFound, "")
+	if got := e.ErrorCode(); got != errorCodeThreadNotFound {
+		t.Errorf("ErrorCode() = %q, want %q", got, errorCodeThreadNotFound)
+	}
+	var nilErr *APIStatusError
+	if got := nilErr.ErrorCode(); got != "" {
+		t.Errorf("nil ErrorCode() = %q, want empty", got)
+	}
+	plain := apiStatusErr(400, "invalid_request_error", "bad")
+	if got := plain.ErrorCode(); got != "" {
+		t.Errorf("no-details ErrorCode() = %q, want empty", got)
+	}
+}
+
 // TestClassify_TypedNilErrors: a nil pointer of a typed error must classify
 // as unknown, not panic in a method call on it.
 func TestClassify_TypedNilErrors(t *testing.T) {
@@ -431,6 +515,8 @@ func TestErrorClassString(t *testing.T) {
 		{ClassCancelled, "cancelled"},
 		{ClassToolUseFlow, "tool_use_flow"},
 		{ClassPrefixLock, "prefix_lock"},
+		{ClassBilling, "billing"},
+		{ClassThreadState, "thread_state"},
 		{ErrorClass(99), "ErrorClass(99)"},
 	}
 	for _, tt := range tests {

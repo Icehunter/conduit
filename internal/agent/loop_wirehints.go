@@ -42,6 +42,7 @@ func (l *Loop) wireHints(promptID, prevToolDurations, contextCompacted string, u
 // first after a compaction of the given kind ("auto" or "manual"). Ignored on
 // sub-agents, which CC never marks.
 func (l *Loop) MarkContextCompacted(kind string) {
+	l.conversationReplaced.Store(true)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.requestClass == "" {
@@ -55,6 +56,7 @@ func (l *Loop) MarkContextCompacted(kind string) {
 // conversation is replaced (/clear, /rewind; SetSessionID does it on a
 // session switch), as CC does, so a fresh conversation isn't marked compacted.
 func (l *Loop) ForgetContextCompacted() {
+	l.conversationReplaced.Store(true)
 	l.resetReadState()
 	l.mu.Lock()
 	defer l.mu.Unlock()

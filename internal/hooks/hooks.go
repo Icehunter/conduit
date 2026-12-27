@@ -47,6 +47,19 @@ const (
 	// Unlike the advisory events it gates the prompt: it can block it, add
 	// context, or rewrite it.
 	EventUserPromptSubmit HookEvent = "UserPromptSubmit"
+
+	// The four lifecycle events below are advisory: they observe and may add
+	// context, but never block.
+	// EventSubagentStop fires when a sub-agent finishes.
+	EventSubagentStop HookEvent = "SubagentStop"
+	// EventSessionEnd fires when a session ends; Reason says why.
+	EventSessionEnd HookEvent = "SessionEnd"
+	// EventPreCompact fires before context compaction; Trigger says manual or
+	// auto.
+	EventPreCompact HookEvent = "PreCompact"
+	// EventNotification fires when conduit notifies the user; Message carries
+	// the notice.
+	EventNotification HookEvent = "Notification"
 )
 
 // HookInput is the JSON payload sent to hook stdin.
@@ -64,6 +77,14 @@ type HookInput struct {
 	Output         string         `json:"tool_response,omitempty"`
 	TeammateName   string         `json:"teammate_name,omitempty"`
 	TaskID         string         `json:"task_id,omitempty"`
+	// Reason is the SessionEnd cause: "clear", "logout" or "exit".
+	Reason string `json:"reason,omitempty"`
+	// Trigger is the PreCompact cause: "manual" or "auto".
+	Trigger string `json:"trigger,omitempty"`
+	// CustomInstructions is the PreCompact user instruction, when set.
+	CustomInstructions *string `json:"custom_instructions,omitempty"`
+	// Message is the Notification notice text.
+	Message string `json:"message,omitempty"`
 }
 
 // HookOutput is the optional JSON a hook writes to stdout.
@@ -185,6 +206,37 @@ func RunTaskCreated(ctx context.Context, hooks []settings.HookMatcher, sessionID
 // RunTaskCompleted fires all TaskCompleted hooks. Advisory — never blocks.
 func RunTaskCompleted(ctx context.Context, hooks []settings.HookMatcher, sessionID, taskID string) {
 	input := HookInput{SessionID: sessionID, Event: EventTaskCompleted, TaskID: taskID}
+	runMatching(ctx, hooks, "", input)
+}
+
+// RunSubagentStop fires all SubagentStop hooks when a sub-agent finishes.
+// Advisory — never blocks.
+func RunSubagentStop(ctx context.Context, hooks []settings.HookMatcher, sessionID string) {
+	input := HookInput{SessionID: sessionID, Event: EventSubagentStop}
+	runMatching(ctx, hooks, "", input)
+}
+
+// RunSessionEnd fires all SessionEnd hooks. reason is the cause ("clear",
+// "logout" or "exit") and doubles as the matcher token, so matchers like
+// "clear|logout" fire on those reasons. Advisory — never blocks.
+func RunSessionEnd(ctx context.Context, hooks []settings.HookMatcher, sessionID, reason string) {
+	input := HookInput{SessionID: sessionID, Event: EventSessionEnd, Reason: reason}
+	runMatching(ctx, hooks, reason, input)
+}
+
+// RunPreCompact fires all PreCompact hooks before context compaction. trigger
+// is "manual" or "auto" and doubles as the matcher token; customInstructions
+// is the user's compaction instruction, when set. Returns the merged result so
+// a hook's additionalContext can be appended to the compaction.
+func RunPreCompact(ctx context.Context, hooks []settings.HookMatcher, sessionID, trigger string, customInstructions *string) Result {
+	input := HookInput{SessionID: sessionID, Event: EventPreCompact, Trigger: trigger, CustomInstructions: customInstructions}
+	return runMatching(ctx, hooks, trigger, input)
+}
+
+// RunNotification fires all Notification hooks when conduit notifies the
+// user. message carries the notice. Advisory — never blocks.
+func RunNotification(ctx context.Context, hooks []settings.HookMatcher, sessionID, message string) {
+	input := HookInput{SessionID: sessionID, Event: EventNotification, Message: message}
 	runMatching(ctx, hooks, "", input)
 }
 

@@ -180,6 +180,7 @@ func TestFriendlyAgentError(t *testing.T) {
 		{"overflow", fmt.Errorf("agent: stream: %w", &api.APIStatusError{Status: 400, Type: "invalid_request_error", Message: "prompt is too long: 250000 tokens > 200000 maximum"}), []string{"/compact", "/clear"}, ""},
 		{"rate limit with reset", fmt.Errorf("agent: stream: %w", &api.APIStatusError{Status: 429, Type: "rate_limit_error", Message: "limit", ResetAt: reset}), []string{"resets at 15:30"}, ""},
 		{"rate limit with retry-after", fmt.Errorf("agent: stream: %w", &api.APIStatusError{Status: 429, Type: "rate_limit_error", Message: "limit", RetryAfter: 90 * time.Second}), []string{"Try again in 1m30s"}, ""},
+		{"billing", fmt.Errorf("agent: stream: %w", &api.APIStatusError{Status: 402, Type: "billing_error", Message: "Credit balance is too low"}), []string{"credit balance or usage tier"}, ""},
 		{"plain error untouched", errors.New("agent: something else"), nil, "agent: something else"},
 		{"server error untouched", &api.APIStatusError{Status: 500, Message: "oops"}, nil, ""},
 	}

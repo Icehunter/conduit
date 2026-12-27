@@ -98,8 +98,12 @@ func (l *Loop) sideQuestionChild() (*Loop, string) {
 	// share. The child's own registry is empty, so nothing can run: a tool call
 	// is answered "not found" and the one-turn budget ends the run.
 	child.toolDefs = buildToolDefsFor(l.reg, model)
+	l.mu.RLock()
+	child.freezeState = l.freezeState // same tools[] bytes as the parent sends
+	l.mu.RUnlock()
 	child.reg = tool.NewRegistry()
 	child.cfg.ThinkingBudget = 0
+	child.cfg.Effort = ""
 	child.cfg.MaxTurns = 1
 	child.cfg.TTSRRules = nil
 	child.cfg.Hooks = nil // no Stop or tool hooks for a side question

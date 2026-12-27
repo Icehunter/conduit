@@ -22,6 +22,7 @@ import (
 	"github.com/icehunter/conduit/internal/compact"
 	"github.com/icehunter/conduit/internal/session"
 	"github.com/icehunter/conduit/internal/sessionsearch"
+	"github.com/icehunter/conduit/internal/settings"
 	"github.com/icehunter/conduit/internal/tool"
 )
 
@@ -792,12 +793,13 @@ func TestClearResetsPersistence(t *testing.T) {
 	if m.persistedCount != 0 || len(m.history) != 0 || cmd == nil {
 		t.Fatalf("after /clear persisted=%d history=%d cmd=%v", m.persistedCount, len(m.history), cmd != nil)
 	}
+	// A new turn can persist before Bubble Tea schedules the clear command.
+	m.history = []api.Message{tuiText("user", "newquestion"), tuiText("assistant", "newanswer")}
+	m.persistNewMessages(m.history)
 	if done := cmd().(sessionResetDoneMsg); done.err != nil {
 		t.Fatal(done.err)
 	}
 
-	m.history = []api.Message{tuiText("user", "newquestion"), tuiText("assistant", "newanswer")}
-	m.persistNewMessages(m.history)
 	got, err := session.LoadMessages(sess.FilePath)
 	if err != nil {
 		t.Fatal(err)
@@ -817,6 +819,38 @@ func TestClearResetsPersistence(t *testing.T) {
 	for _, q := range []string{"oldquestion", "newquestion", "newanswer"} {
 		if matchCount(t, db, q) != 1 {
 			t.Errorf("%s indexed %d times, want 1 (the cleared conversation stays searchable and the new one is not skipped)", q, matchCount(t, db, q))
+		}
+	}
+}
+
+// TestManualCompact_FiresPreCompactHook verifies /compact runs the PreCompact
+// hooks with the "manual" trigger and the user's instructions.
+func TestManualCompact_FiresPreCompactHook(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "hook.json")
+	m := idleModel()
+	m.cfg.APIClient = scriptedAnthropic(t, streamResponse(sseReply("<summary>S</summary>")))
+	m.cfg.Loop = agent.NewLoop(m.cfg.APIClient, tool.NewRegistry(), agent.LoopConfig{
+		Model: "claude-opus-5-6",
+		Hooks: &settings.HooksSettings{PreCompact: []settings.HookMatcher{{
+			Hooks: []settings.Hook{{Type: "command", Command: "cat > '" + out + "'"}},
+		}}},
+	})
+	m.history = []api.Message{
+		tuiText("user", "q1"), tuiText("assistant", "a1"),
+		tuiText("user", "q2"), tuiText("assistant", "a2"),
+	}
+
+	_, cmd := m.applyCompactResult(commands.Result{Text: "be brief"})
+	if done := compactDone(t, cmd); done.err != nil {
+		t.Fatal(done.err)
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatalf("PreCompact hook did not run: %v", err)
+	}
+	for _, want := range []string{`"trigger":"manual"`, `"custom_instructions":"be brief"`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("hook input %s lacks %s", raw, want)
 		}
 	}
 }

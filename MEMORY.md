@@ -1,5 +1,7 @@
 # Project working memory
 
+- Conduit expands file mentions into inline file_content blocks inside ordinary user text. Strip these before memory export, including binary data. Test import continuation, provider changes and compaction copies independently.
+
 - Queue session boundaries before returning a Bubble Tea command. A new turn can persist before that command runs. Exercise this ordering in clear/resume tests.
 
 - Verified-local-coding work: docs/superpowers/plans/2026-10-07-verified-local-coding.md tracks implementation and checks.

@@ -194,6 +194,7 @@ Configuration and limitations: [`docs/verified-local-coding.md`](docs/verified-l
 
 | Capability | Status | Notes |
 |-----------|--------|-------|
+| Shared Hindsight and Honcho memory | 🔶 | Optional [macOS rack integration](scripts/shared-memory/README.md) for saved chats across providers. MCP recall requires provider tool support. |
 | stdio / HTTP / SSE / WebSocket transports | ✅ | |
 | OAuth for MCP servers | ✅ | RFC 8414 + RFC 7591 DCR + PKCE |
 | Server discovery (Claude/project/plugin/conduit overlays) | ✅ | |

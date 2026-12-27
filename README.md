@@ -149,7 +149,8 @@ View your savings: type `/rtk gain` inside the TUI.
 
 ### Session management
 
-- **JSONL transcripts** — every session saved to `~/.conduit/projects/<path>/<id>.jsonl`, with existing Claude history imported on resume
+- **[PostgreSQL sessions](scripts/rack/README.md)** — opt in with `"sessionStorage": "postgresql"` in your user profile after provisioning the rack service. Both search interfaces run on the server.
+- **Local sessions (default)** — every session saved to `~/.conduit/projects/<path>/<id>.jsonl`, with existing Claude history imported on resume
 - **`/resume`** — fuzzy-search all past sessions, load with full history
 - **`/search`** — search across all session transcripts for a term
 - **Cost persistence** — accumulated cost tracked per-session, shown in `/status`

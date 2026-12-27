@@ -1,6 +1,6 @@
 // Package sessionsearchtool implements the session_search tool, which
 // provides full-text search over Conduit's JSONL session transcripts via
-// a SQLite FTS5 index maintained by internal/sessionsearch.
+// local SQLite FTS5 or the configured rack PostgreSQL index.
 //
 // Three modes:
 //
@@ -13,7 +13,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/icehunter/conduit/internal/session"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/icehunter/conduit/internal/session"
 	"github.com/icehunter/conduit/internal/sessionsearch"
 	"github.com/icehunter/conduit/internal/settings"
 	"github.com/icehunter/conduit/internal/tool"
@@ -225,16 +225,17 @@ func (t *Tool) Execute(ctx context.Context, raw json.RawMessage) (tool.Result, e
 		in.MaxResults = 5
 	}
 
+	var db searchBackend
 	if session.Remote() {
-		return tool.ErrorResult("Local search index disabled for rack sessions. Use Hindsight or Honcho."), nil
+		db = sessionsearch.Rack{Context: ctx}
+	} else {
+		local, err := t.openDB()
+		if err != nil {
+			return tool.ErrorResult(fmt.Sprintf("session_search: open db: %v", err)), nil
+		}
+		t.refreshIndex(local)
+		db = local
 	}
-	db, err := t.openDB()
-	if err != nil {
-		return tool.ErrorResult(fmt.Sprintf("session_search: open db: %v", err)), nil
-	}
-
-	t.refreshIndex(db)
-
 	if in.SessionID != "" {
 		return t.scroll(db, in)
 	}
@@ -301,7 +302,7 @@ func (t *Tool) refreshIndex(db *sessionsearch.DB) {
 }
 
 // discover runs FTS5 search and formats the matching windows.
-func (t *Tool) discover(db *sessionsearch.DB, in Input, f sessionsearch.Filter) (tool.Result, error) {
+func (t *Tool) discover(db searchBackend, in Input, f sessionsearch.Filter) (tool.Result, error) {
 	windows, err := db.SearchFiltered(in.Query, f, in.MaxResults)
 	if err != nil {
 		return tool.ErrorResult(fmt.Sprintf("session_search: search failed: %v", err)), nil
@@ -322,7 +323,7 @@ func (t *Tool) discover(db *sessionsearch.DB, in Input, f sessionsearch.Filter) 
 }
 
 // scroll fetches messages around a specific index in a session.
-func (t *Tool) scroll(db *sessionsearch.DB, in Input) (tool.Result, error) {
+func (t *Tool) scroll(db searchBackend, in Input) (tool.Result, error) {
 	w, err := db.Scroll(in.SessionID, in.AroundMessageIndex, 3)
 	if err != nil {
 		return tool.ErrorResult(fmt.Sprintf("session_search: scroll failed: %v", err)), nil
@@ -338,7 +339,7 @@ func (t *Tool) scroll(db *sessionsearch.DB, in Input) (tool.Result, error) {
 }
 
 // browse lists recent sessions across all projects.
-func (t *Tool) browse(db *sessionsearch.DB, in Input, f sessionsearch.Filter) (tool.Result, error) {
+func (t *Tool) browse(db searchBackend, in Input, f sessionsearch.Filter) (tool.Result, error) {
 	summaries, err := db.BrowseFiltered(f, in.MaxResults)
 	if err != nil {
 		return tool.ErrorResult(fmt.Sprintf("session_search: browse failed: %v", err)), nil
@@ -389,4 +390,10 @@ func writeWindow(sb *strings.Builder, w sessionsearch.MessageWindow) {
 		fmt.Fprintf(sb, "  [%d] %s%s: %s\n", m.Index, m.Role, marker, text)
 	}
 	sb.WriteString("\n")
+}
+
+type searchBackend interface {
+	SearchFiltered(string, sessionsearch.Filter, int) ([]sessionsearch.MessageWindow, error)
+	Scroll(string, int, int) (*sessionsearch.MessageWindow, error)
+	BrowseFiltered(sessionsearch.Filter, int) ([]sessionsearch.SessionSummary, error)
 }

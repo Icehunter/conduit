@@ -18,6 +18,8 @@ var conduitConfigMu sync.Mutex
 // owns Conduit runtime preferences so Claude Code's settings are only an import
 // source, not a live dependency after first load.
 type ConduitConfig struct {
+	// SessionStorage selects local (default) or postgresql. User profile only.
+	SessionStorage   string                          `json:"sessionStorage,omitempty"`
 	ProviderPools    map[string]ProviderPoolSettings `json:"providerPools,omitempty"`
 	RolePools        map[string]string               `json:"rolePools,omitempty"`
 	DefinitionOfDone *DefinitionOfDoneSettings       `json:"definitionOfDone,omitempty"`

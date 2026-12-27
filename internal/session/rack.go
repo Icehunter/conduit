@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/icehunter/conduit/internal/settings"
 )
 
 var rackToken string
@@ -26,14 +28,23 @@ var client = &http.Client{Timeout: 3 * time.Minute, Transport: &http.Transport{R
 // ConfigureRack is called once before starting any command. A configured but
 // unavailable store must never fall back to the old local archive.
 func ConfigureRack() error {
+	cfg, err := settings.LoadConduitConfig()
+	if err != nil {
+		return fmt.Errorf("read session storage configuration: %w", err)
+	}
+	switch cfg.SessionStorage {
+	case "", "local":
+		rackToken = ""
+		return nil
+	case "postgresql":
+	default:
+		return fmt.Errorf("sessionStorage must be local or postgresql")
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
 	path := filepath.Join(home, ".config", "conduit-rack", "token")
-	if _, err = os.Lstat(filepath.Dir(path)); os.IsNotExist(err) {
-		return nil
-	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("rack configuration: %w", err)
@@ -195,4 +206,30 @@ func rackLines(path string) int {
 		return 0
 	}
 	return stat.Lines
+}
+
+// PostSearch sends the search in the request body so queries stay out of URLs.
+func PostSearch(ctx context.Context, payload, out any) error {
+	if !Remote() {
+		return fmt.Errorf("PostgreSQL session storage is disabled")
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/search", bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", rackToken)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("rack search: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("rack search returned %d", res.StatusCode)
+	}
+	return json.NewDecoder(res.Body).Decode(out)
 }

@@ -91,3 +91,32 @@ func TestRackRoundTrip(t *testing.T) {
 		t.Fatal("original changed")
 	}
 }
+
+func TestRackStorageOptIn(t *testing.T) {
+	old := rackToken
+	t.Cleanup(func() { rackToken = old })
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CONDUIT_CONFIG_DIR", home)
+	dir := filepath.Join(home, ".config", "conduit-rack")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "token"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ConfigureRack(); err != nil || Remote() {
+		t.Fatalf("default must stay local: %v", err)
+	}
+	for _, tc := range []struct {
+		name        string
+		remote, bad bool
+	}{{"postgresql", true, false}, {"local", false, false}, {"postgre", false, true}} {
+		if err := os.WriteFile(filepath.Join(home, "conduit.json"), []byte(fmt.Sprintf(`{"sessionStorage":%q}`, tc.name)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := ConfigureRack(); (err != nil) != tc.bad || Remote() != tc.remote {
+			t.Fatalf("%s remote=%t err=%v", tc.name, Remote(), err)
+		}
+	}
+}

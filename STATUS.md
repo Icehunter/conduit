@@ -192,7 +192,7 @@ Configuration and limitations: [`docs/verified-local-coding.md`](docs/verified-l
 
 ## MCP
 
-In [rack mode](scripts/rack/README.md), native sessions and resume use PostgreSQL. The local SQLite session_search tool and disk-based chat caches are disabled.
+In [rack mode](scripts/rack/README.md), sessions, resume, `/search` and `session_search` use PostgreSQL. The default local profile keeps SQLite search.
 
 | Capability | Status | Notes |
 |-----------|--------|-------|

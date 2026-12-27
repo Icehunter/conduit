@@ -1,5 +1,7 @@
 # Project working memory
 
+- Session storage is an explicit user profile choice. Never infer PostgreSQL opt-in from a credential directory. Keep both search entry points on the configured backend.
+
 - Keep session persistence on direct HTTP with PostgreSQL. Never introduce a NAS, SMB, NFS, FUSE or file-backed fallback. Test resume in an empty home, including before authentication.
 
 - Conduit expands file mentions into inline file_content blocks inside ordinary user text. Strip these before memory export, including binary data. Test import continuation, provider changes and compaction copies independently.

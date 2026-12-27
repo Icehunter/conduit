@@ -1,10 +1,12 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/icehunter/conduit/internal/memdir"
 	rg "github.com/icehunter/conduit/internal/ripgrep"
 	"github.com/icehunter/conduit/internal/session"
+	"github.com/icehunter/conduit/internal/sessionsearch"
 	"github.com/icehunter/conduit/internal/settings"
 )
 
@@ -795,6 +798,24 @@ func RegisterSessionCommands(r *Registry, state *SessionState) {
 				return Result{Type: "search-panel", Text: strings.Join(lines, "\n"), Model: pattern + " (files)"}
 			}
 
+			if session.Remote() {
+				dir := session.ProjectDirInConfig(cwd, settings.ConduitDir())
+				windows, err := (sessionsearch.Rack{Context: context.Background()}).Literal(filepath.Base(dir), term)
+				if err != nil {
+					return Result{Type: "text", Text: err.Error()}
+				}
+				if len(windows) == 0 {
+					return Result{Type: "text", Text: fmt.Sprintf("No matches found for %q.", term)}
+				}
+				var lines []string
+				for _, w := range windows {
+					for _, m := range w.Messages {
+						snippet := strings.Join(strings.Fields(m.Text), " ")
+						lines = append(lines, strings.Join([]string{filepath.Join(dir, w.SessionID+".jsonl"), w.SessionID[:min(8, len(w.SessionID))], formatSessionAge(time.Since(w.SessionDate)), m.Role, snippet}, "\t"))
+					}
+				}
+				return Result{Type: "search-panel", Text: strings.Join(lines, "\n"), Model: term}
+			}
 			sessions, err := session.List(cwd)
 			if err != nil || len(sessions) == 0 {
 				return Result{Type: "text", Text: "No sessions found for this directory."}

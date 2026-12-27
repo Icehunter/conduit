@@ -795,7 +795,8 @@ func New(cfg Config) Model {
 			Content: "Not logged in · Run /login to authenticate",
 		})
 		m.noAuth = true
-	} else if cfg.Resumed && len(cfg.ResumedHistory) > 0 {
+	}
+	if cfg.Resumed && len(cfg.ResumedHistory) > 0 {
 		m.history = cfg.ResumedHistory
 		m.persistedCount = len(cfg.ResumedHistory) // already on disk
 		// Rebuild display messages from the API history so the user can see the conversation.
@@ -805,7 +806,7 @@ func New(cfg Config) Model {
 		})
 		m.messages = append(m.messages, historyToDisplayMessages(cfg.ResumedHistory)...)
 		m.tallyTokens()
-	} else {
+	} else if cfg.AuthErr == nil {
 		m.messages = append(m.messages, m.welcomeCard())
 	}
 	for _, warning := range cfg.StartupWarnings {

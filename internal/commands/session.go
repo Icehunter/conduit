@@ -709,6 +709,9 @@ func RegisterSessionCommands(r *Registry, state *SessionState) {
 				cwd = state.GetCwd()
 			}
 			sessions, err := session.List(cwd)
+			if err != nil && session.Remote() {
+				return Result{Type: "text", Text: err.Error()}
+			}
 			if err != nil || len(sessions) == 0 {
 				return Result{Type: "text", Text: "No previous sessions found for this directory.\nTip: use --continue / -c when starting claude to resume the latest session automatically."}
 			}
@@ -717,6 +720,17 @@ func RegisterSessionCommands(r *Registry, state *SessionState) {
 			var lines []string
 			for _, s := range sessions {
 				age := formatSessionAge(time.Since(s.Modified))
+				if session.Remote() {
+					title := strings.Join(strings.Fields(s.Title), " ")
+					if title == "" {
+						title = "Session " + s.Modified.Format("Jan 2 15:04")
+					}
+					if s.Tag != "" {
+						title = "#" + strings.Join(strings.Fields(s.Tag), " ") + " · " + title
+					}
+					lines = append(lines, fmt.Sprintf("%s\t%s\t%s\t%d\t%s", s.FilePath, age, title, s.Lines, formatSessionFootprint(s.Size)))
+					continue
+				}
 				title := session.ExtractTitle(s.FilePath)
 				if title == "" {
 					// Fallback: use the session file's mod time as the title.

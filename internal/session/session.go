@@ -67,6 +67,7 @@ type Entry struct {
 type Session struct {
 	mu           sync.Mutex
 	resetPending bool
+	bank         string
 	ID           string
 	ProjectDir   string
 	FilePath     string
@@ -77,6 +78,9 @@ type SessionMeta struct {
 	ID       string
 	FilePath string
 	Modified time.Time
+	Size     int64
+	Lines    int
+	Tag      string
 	Title    string
 }
 
@@ -120,6 +124,9 @@ func ImportForWrite(cwd, sourcePath string) (*Session, error) {
 	sessionID := strings.TrimSuffix(base, ".jsonl")
 	destProjectDir := ProjectDirInConfig(cwd, settings.ConduitDir())
 	destPath := filepath.Join(destProjectDir, base)
+	if Remote() && filepath.Clean(destPath) != sourcePath {
+		return nil, fmt.Errorf("rack resume requires a session in this project")
+	}
 	if filepath.Clean(destPath) == sourcePath {
 		return FromFile(destPath), nil
 	}
@@ -151,6 +158,9 @@ func ImportForWrite(cwd, sourcePath string) (*Session, error) {
 // ImportLegacyProject copies all missing Claude Code sessions for cwd into
 // Conduit's project store. Existing Conduit files are never overwritten.
 func ImportLegacyProject(cwd string) (int, error) {
+	if Remote() {
+		return 0, nil
+	}
 	legacyDir := LegacyProjectDirInConfig(cwd, settings.ClaudeDir())
 	entries, err := os.ReadDir(legacyDir)
 	if err != nil {
@@ -181,6 +191,9 @@ func ImportLegacyProject(cwd string) (int, error) {
 // New creates a new session rooted at cwd, using sessionID as the file name.
 func New(cwd, sessionID string) (*Session, error) {
 	projectDir := ProjectDirInConfig(cwd, settings.ConduitDir())
+	if Remote() {
+		return FromFile(filepath.Join(projectDir, sessionID+".jsonl")), nil
+	}
 	if err := os.MkdirAll(projectDir, 0o700); err != nil {
 		return nil, fmt.Errorf("session: mkdir %s: %w", projectDir, err)
 	}
@@ -210,6 +223,9 @@ func (s *Session) appendLocked(entry Entry) error {
 	if err != nil {
 		return fmt.Errorf("session: marshal: %w", err)
 	}
+	if Remote() {
+		return s.writeRack("append", append(b, 10), 0)
+	}
 	f, err := os.OpenFile(s.FilePath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("session: open: %w", err)
@@ -227,7 +243,7 @@ func (s *Session) SetMode(mode string) error {
 // ReadMode scans the session JSONL and returns the most recent mode value
 // from a "session_settings" entry. Returns "" if no mode has been set.
 func (s *Session) ReadMode() string {
-	f, err := os.Open(s.FilePath)
+	f, err := openMeta(s.FilePath)
 	if err != nil {
 		return ""
 	}
@@ -255,7 +271,7 @@ func (s *Session) SetModel(model, provider string) error {
 // ReadModel returns the most recent model and provider family recorded by
 // SetModel, or "" if the session never recorded one.
 func (s *Session) ReadModel() (model, provider string) {
-	f, err := os.Open(s.FilePath)
+	f, err := openMeta(s.FilePath)
 	if err != nil {
 		return "", ""
 	}
@@ -381,6 +397,9 @@ func (s *Session) AppendCompaction(summary string, history []api.Message, copied
 	if err := s.flushResetLocked(); err != nil {
 		return err
 	}
+	if Remote() {
+		return s.writeRack("append", []byte(sb.String()), 0)
+	}
 	f, err := os.OpenFile(s.FilePath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("session: compaction open: %w", err)
@@ -398,6 +417,9 @@ func (s *Session) AppendCompaction(summary string, history []api.Message, copied
 // Snapshot returns the current message count — used as a rewind point.
 // We use the file line count as a proxy. Returns 0 if unavailable.
 func (s *Session) Snapshot() int {
+	if Remote() {
+		return rackLines(s.FilePath)
+	}
 	data, err := os.ReadFile(s.FilePath)
 	if err != nil {
 		return 0
@@ -419,7 +441,7 @@ func (s *Session) ReplaceHistory(msgs []api.Message, summary string) error {
 	}
 	// Read existing entries; keep everything that isn't a message or summary
 	// (custom-title, session_settings, cost — anything we might want later).
-	data, err := os.ReadFile(s.FilePath)
+	data, err := readRaw(s.FilePath)
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("session: compact read %s: %w", s.FilePath, err)
 	}
@@ -472,6 +494,9 @@ func (s *Session) ReplaceHistory(msgs []api.Message, summary string) error {
 		}
 	}
 
+	if Remote() {
+		return s.writeRack("replace", []byte(sb.String()), len(data))
+	}
 	tmp := s.FilePath + ".tmp"
 	if err := os.WriteFile(tmp, []byte(sb.String()), 0o600); err != nil {
 		return fmt.Errorf("session: compact write %s: %w", tmp, err)
@@ -494,7 +519,7 @@ func (s *Session) TruncateLines(n int) error {
 	if err := s.flushResetLocked(); err != nil {
 		return err
 	}
-	data, err := os.ReadFile(s.FilePath)
+	data, err := readRaw(s.FilePath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -514,6 +539,9 @@ func (s *Session) TruncateLines(n int) error {
 	out := strings.Join(kept, "\n")
 	if len(out) > 0 {
 		out += "\n"
+	}
+	if Remote() {
+		return s.writeRack("replace", []byte(out), len(data))
 	}
 	tmp := s.FilePath + ".tmp"
 	if err := os.WriteFile(tmp, []byte(out), 0o600); err != nil {

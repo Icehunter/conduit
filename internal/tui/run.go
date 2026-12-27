@@ -851,6 +851,12 @@ func resumeHint(id, file string) string {
 	if id == "" || file == "" {
 		return ""
 	}
+	if session.Remote() {
+		if session.FromFile(file).Snapshot() == 0 {
+			return ""
+		}
+		return "Resume this session with: conduit --resume " + id
+	}
 	info, err := os.Stat(file)
 	if err != nil || info.Size() == 0 {
 		return ""

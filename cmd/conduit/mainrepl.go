@@ -164,16 +164,25 @@ func runREPL(continueMode bool, resumeID string) error {
 				}
 			}
 		}
+		if session.Remote() && filePath == "" {
+			return fmt.Errorf("rack session %q unavailable in this project", resumeID)
+		}
 		if filePath != "" {
 			resumeSourcePath = filePath
 			if writeSession, err := session.ImportForWrite(cwd, filePath); err == nil {
 				filePath = writeSession.FilePath
 			} else {
+				if session.Remote() {
+					return err
+				}
 				warnf("Could not import resumed session for writing: %v", err)
 			}
 			if history, err := session.LoadMessages(filePath); err == nil {
 				resumedHistory = history
 			} else {
+				if session.Remote() {
+					return err
+				}
 				warnf("Could not load resumed session %q: %v", filepath.Base(filePath), err)
 			}
 		}
@@ -181,12 +190,17 @@ func runREPL(continueMode bool, resumeID string) error {
 		// Load the most recent session for this directory that has messages.
 		sessions, err := session.List(cwd)
 		if err != nil {
+			if session.Remote() {
+				return err
+			}
 			warnf("Could not list sessions: %v", err)
 		}
 		if most, history, ok := latestSessionWithHistory(sessions, session.LoadMessages, warnf); ok {
 			sessionID = most.ID
 			resumeSourcePath = most.FilePath
 			resumedHistory = history
+		} else if session.Remote() && len(sessions) > 0 {
+			return fmt.Errorf("no resumable rack history")
 		}
 	}
 
@@ -195,6 +209,11 @@ func runREPL(continueMode bool, resumeID string) error {
 	if resumeSourcePath != "" {
 		sess, err = session.ImportForWrite(cwd, resumeSourcePath)
 	} else {
+		if session.Remote() && !continueMode {
+			if _, err = session.List(cwd); err != nil {
+				return fmt.Errorf("rack unavailable, cannot save new sessions: %w", err)
+			}
+		}
 		sess, err = session.New(cwd, sessionID)
 	}
 	if err != nil {
@@ -537,7 +556,7 @@ func runREPL(continueMode bool, resumeID string) error {
 	// projectDir for session memory layout — mirrors session.ProjectDir.
 	homeDir, _ := os.UserHomeDir()
 	projectDir := ""
-	if homeDir != "" && sess != nil {
+	if homeDir != "" && sess != nil && !session.Remote() {
 		// session.ProjectDir is what session.New computed already.
 		projectDir = sess.ProjectDir
 	}

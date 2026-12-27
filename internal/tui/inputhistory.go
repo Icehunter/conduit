@@ -39,6 +39,9 @@ type inputHistoryStore struct {
 // inputHistoryMax) and starts the writer. A missing or unreadable file yields
 // an empty history; persistence is best-effort.
 func openInputHistory(path string) (*inputHistoryStore, []string) {
+	if session.Remote() {
+		return nil, nil
+	}
 	entries, total := loadInputHistory(path)
 	if total > len(entries) {
 		_ = rewriteInputHistory(path, entries)

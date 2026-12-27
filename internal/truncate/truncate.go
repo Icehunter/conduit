@@ -8,6 +8,7 @@ package truncate
 
 import (
 	"fmt"
+	"github.com/icehunter/conduit/internal/session"
 	"os"
 	"path/filepath"
 	"sort"
@@ -130,6 +131,9 @@ func Apply(text string, opts Options) (Result, error) {
 	}
 
 	// Save full output to disk
+	if session.Remote() {
+		return Result{Content: fmt.Sprintf("%s\n\n...%d %s truncated...", strings.Join(preview, "\n"), removed, unit), Truncated: true}, nil
+	}
 	outputPath, err := Save(text)
 	if err != nil {
 		// Fall back to inline truncation without file
@@ -185,6 +189,9 @@ func Apply(text string, opts Options) (Result, error) {
 // cannot be predicted ahead of time and an existing file or symlink at it is
 // never followed.
 func NewFile() (*os.File, error) {
+	if session.Remote() {
+		return nil, fmt.Errorf("local output cache disabled for rack sessions")
+	}
 	dir := Dir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("truncate: create dir: %w", err)
@@ -221,6 +228,9 @@ func Save(text string) (string, error) {
 
 // Cleanup removes truncation files older than Retention.
 func Cleanup() error {
+	if session.Remote() {
+		return nil
+	}
 	dir := Dir()
 	entries, err := os.ReadDir(dir)
 	if err != nil {

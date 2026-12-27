@@ -13,6 +13,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/icehunter/conduit/internal/session"
 	"os"
 	"time"
 
@@ -35,6 +36,10 @@ var GitCommit = "unknown"
 var BuildTime = "unknown"
 
 func main() {
+	if err := session.ConfigureRack(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "conduit:", err)
 		os.Exit(1)

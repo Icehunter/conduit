@@ -762,3 +762,7 @@ CC's mapping function sends `content: _(e.result)` — only the formatted `resul
 |---------|---------|-------|
 | Decision Journal | `internal/decisionlog/`, `internal/tools/decisiontool/` | Append-only JSONL per-project; `RecordDecision` tool; system prompt block 9; council auto-records verdicts |
 | Diff-First Review Gate | `internal/pendingedits/`, `internal/tui/diffreview.go` | Conduit-original; no CC precedent. **Phase 1**: hunk-level diff (`hunks.go` + `apply.go`); per-hunk cursor in overlay (a/r/x); partial Apply writes only approved hunks. **Phase 2**: `n` note minibuffer; rejected hunks → `<diff_feedback>` XML injected as next user turn via `diffReviewFollowupMsg` + `pendingMessages`. **Phase 3**: `ModeAcceptEditsLive` (identical permissions to `acceptEdits`); `OnToolBatchComplete` in `LoopConfig` pauses the foreground loop mid-turn when `pendingTable.Len() ≥ threshold`; zeroed in all sub-agent child configs; threshold default 3, env `CONDUIT_DIFF_REVIEW_THRESHOLD`; plan-approval picker adds "live review" as option 3 |
+
+## Optional rack sessions
+
+[Direct rack storage](scripts/rack/README.md) departs from file-backed session persistence. Native message loading, compaction boundaries and project IDs remain in use.

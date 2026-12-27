@@ -200,7 +200,11 @@ func (m *Model) persistNewMessages(history []api.Message) {
 		m.persistedCount = len(history)
 	}
 	for i := m.persistedCount; i < len(history); i++ {
-		_ = m.cfg.Session.AppendMessage(history[i]) // best-effort
+		if err := m.cfg.Session.AppendMessage(history[i]); err != nil {
+			m.persistedCount = i
+			m.messages = append(m.messages, Message{Role: RoleError, Content: "Session not saved. Keep this window open. " + err.Error()})
+			return
+		}
 	}
 	m.persistedCount = len(history)
 	// Record the model once per change so /resume can switch back to it.

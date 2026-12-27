@@ -16,6 +16,9 @@ func latestSessionWithHistory(sessions []session.SessionMeta, load func(string) 
 		history, err := load(s.FilePath)
 		if err != nil {
 			warnf("Could not load session %q: %v", filepath.Base(s.FilePath), err)
+			if session.Remote() {
+				return session.SessionMeta{}, nil, false
+			}
 			continue
 		}
 		if len(history) > 0 {

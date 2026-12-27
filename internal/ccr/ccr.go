@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/icehunter/conduit/internal/session"
 	"os"
 	"path/filepath"
 	"sort"
@@ -76,6 +77,9 @@ func NewStore(dir string) *Store {
 // left truncated or planted under the key) is replaced by an atomic rename,
 // which swaps the directory entry instead of writing through it.
 func (s *Store) Put(content string) (string, error) {
+	if session.Remote() {
+		return "", fmt.Errorf("local tool cache disabled for rack sessions")
+	}
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return "", fmt.Errorf("ccr: mkdir: %w", err)
 	}
@@ -168,6 +172,9 @@ func (s *Store) Slice(handle string, offset, limit int) (string, error) {
 
 // Cleanup removes files older than Retention from the store directory.
 func (s *Store) Cleanup() error {
+	if session.Remote() {
+		return nil
+	}
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		if os.IsNotExist(err) {

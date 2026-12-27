@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/icehunter/conduit/internal/session"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -54,6 +55,9 @@ func pastedImagesDir() string {
 // reuses one file. Failure leaves Path empty: the attachment still sends,
 // just without a link.
 func persistImage(img *Image) {
+	if session.Remote() {
+		return
+	}
 	data, err := base64.StdEncoding.DecodeString(img.Data)
 	if err != nil || len(data) == 0 {
 		return
@@ -89,6 +93,9 @@ func persistImage(img *Image) {
 // a week. It returns the joined errors of every file it could not remove;
 // a missing directory is not an error.
 func PrunePastedImages() error {
+	if session.Remote() {
+		return nil
+	}
 	return prunePastedImages(pastedImagesDir(), time.Now(), pastedImagesMaxAge)
 }
 

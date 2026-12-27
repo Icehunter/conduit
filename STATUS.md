@@ -192,6 +192,8 @@ Configuration and limitations: [`docs/verified-local-coding.md`](docs/verified-l
 
 ## MCP
 
+In [rack mode](scripts/rack/README.md), native sessions and resume use PostgreSQL. The local SQLite session_search tool and disk-based chat caches are disabled.
+
 | Capability | Status | Notes |
 |-----------|--------|-------|
 | Shared Hindsight and Honcho memory | 🔶 | Optional [macOS rack integration](scripts/shared-memory/README.md) for saved chats across providers. MCP recall requires provider tool support. |

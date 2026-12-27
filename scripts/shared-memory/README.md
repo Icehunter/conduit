@@ -1,5 +1,7 @@
 # Shared project memory on macOS
 
+For [rack sessions](../rack/README.md), leave this scanner off. The rack enqueues committed messages directly. This watcher is for the original file store only.
+
 This optional integration sends visible saved chat text to a private rack running the Conduit memory endpoint in claude-agent-sessions. It works across provider changes because it reads Conduit session records. It does not move or replace the Conduit session store.
 
 1. Configure Hindsight and Honcho in the user MCP configuration. Use the Hindsight coding-agent stdio server with HINDSIGHT_MCP_HARNESS=conduit and the same Git project bank rules as the other CLIs. Point the Honcho HTTP client at the shared coding workspace. Configure the human peer in the rack worker and MCP settings consistently. Keep tokens out of this repo.

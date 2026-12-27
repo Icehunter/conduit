@@ -110,6 +110,9 @@ func FilterUnresolvedToolUses(msgs []api.Message) []api.Message {
 // List returns all session IDs for the given cwd, newest first.
 func List(cwd string) ([]SessionMeta, error) {
 	dir := ProjectDirInConfig(cwd, settings.ConduitDir())
+	if Remote() {
+		return remoteList(dir)
+	}
 	out, err := listDir(dir)
 	if err != nil {
 		return nil, err

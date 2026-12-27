@@ -1,8 +1,10 @@
 package session
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -19,6 +21,18 @@ func (s *Session) LoadMessages() ([]api.Message, error) {
 // message persisted by conversation recovery (a tool_use with no matching
 // tool_result) doesn't poison the next API call on /resume.
 func LoadMessages(path string) ([]api.Message, error) {
+	if Remote() {
+		var msgs []api.Message
+		err := streamRack(path, "resume", func(r io.Reader) error {
+			var err error
+			msgs, err = parseTranscript(r)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		return FilterUnresolvedToolUses(msgs), nil
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -37,13 +51,19 @@ type transcriptRecord struct {
 }
 
 func transcriptMessagesFromJSONL(data []byte) []api.Message {
+	msgs, _ := parseTranscript(strings.NewReader(string(data)))
+	return msgs
+}
+func parseTranscript(r io.Reader) ([]api.Message, error) {
 	var records []transcriptRecord
 	byUUID := make(map[string]transcriptRecord)
 	bridges := make(map[string]string)
 	var legacy []transcriptRecord
 
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 64*1024), 512<<20)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
 			continue
 		}
@@ -69,6 +89,7 @@ func transcriptMessagesFromJSONL(data []byte) []api.Message {
 			addTranscriptBridge(bridges, entry)
 			continue
 		}
+		entry.Message = nil
 		rec := transcriptRecord{entry: entry, msg: msg, line: len(records) + len(legacy)}
 		if entry.UUID != "" && (entry.Type == "user" || entry.Type == "assistant") {
 			records = append(records, rec)
@@ -78,8 +99,11 @@ func transcriptMessagesFromJSONL(data []byte) []api.Message {
 		legacy = append(legacy, rec)
 	}
 
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
 	if len(records) == 0 {
-		return recordsToMessages(legacy)
+		return recordsToMessages(legacy), nil
 	}
 
 	chain := buildLatestTranscriptChain(records, byUUID, bridges)
@@ -92,7 +116,7 @@ func transcriptMessagesFromJSONL(data []byte) []api.Message {
 			chain = append(chain, rec)
 		}
 	}
-	return recordsToMessages(chain)
+	return recordsToMessages(chain), nil
 }
 
 func isLoadableTranscriptEntry(typ string) bool {

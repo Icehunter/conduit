@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/icehunter/conduit/internal/session"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -224,6 +225,9 @@ func (t *Tool) Execute(ctx context.Context, raw json.RawMessage) (tool.Result, e
 		in.MaxResults = 5
 	}
 
+	if session.Remote() {
+		return tool.ErrorResult("Local search index disabled for rack sessions. Use Hindsight or Honcho."), nil
+	}
 	db, err := t.openDB()
 	if err != nil {
 		return tool.ErrorResult(fmt.Sprintf("session_search: open db: %v", err)), nil

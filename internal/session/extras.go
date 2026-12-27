@@ -30,7 +30,7 @@ func (s *Session) AppendCost(inputTokens, outputTokens int, costUSD float64) err
 // LoadCost reads the last cost entry from a JSONL file.
 // Returns zero CostSnapshot if none found (not an error).
 func LoadCost(path string) (CostSnapshot, error) {
-	data, err := os.ReadFile(path)
+	data, err := readMeta(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return CostSnapshot{}, nil
@@ -62,7 +62,7 @@ func LoadCost(path string) (CostSnapshot, error) {
 // 2. The first user message text (truncated to 60 runes).
 // 3. Empty string.
 func ExtractTitle(path string) string {
-	data, err := os.ReadFile(path)
+	data, err := readMeta(path)
 	if err != nil {
 		return ""
 	}
@@ -212,7 +212,7 @@ type SearchResult struct {
 
 // Search scans a JSONL transcript for messages containing term (case-insensitive).
 func Search(path string, term string) ([]SearchResult, error) {
-	data, err := os.ReadFile(path)
+	data, err := readRaw(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
@@ -259,7 +259,7 @@ func (s *Session) AppendTag(tag string) error {
 
 // LoadTag returns the current tag for a session, or "" if untagged.
 func LoadTag(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	data, err := readMeta(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", nil
@@ -303,7 +303,7 @@ func (a Activity) IdleSince(now time.Time) time.Duration {
 // we do not run the heartbeat timer (that's a remote/bridge feature) but we
 // expose enough for /session to display "active for X" / "idle for Y".
 func LoadActivity(path string) (Activity, error) {
-	data, err := os.ReadFile(path)
+	data, err := readMeta(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return Activity{}, nil
@@ -368,7 +368,7 @@ func (s *Session) AppendFileAccess(op, path string) error {
 
 // LoadFileAccess reads all file access entries from a JSONL file.
 func LoadFileAccess(path string) ([]FileAccessEntry, error) {
-	data, err := os.ReadFile(path)
+	data, err := readMeta(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil

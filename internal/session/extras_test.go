@@ -72,3 +72,9 @@ func TestTitleFromText_StripsSummaryTag(t *testing.T) {
 		})
 	}
 }
+
+func TestTitleExcludesDesktopUploads(t *testing.T) {
+	if title := titleFromText("read my notes\n\n<file_content path=\"notes.txt\">\nprivate\n</file_content>"); title != "read my notes" {
+		t.Fatalf("unexpected title %q", title)
+	}
+}

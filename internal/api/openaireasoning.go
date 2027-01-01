@@ -59,6 +59,12 @@ func hasAnyPrefix(s string, prefixes ...string) bool {
 	return false
 }
 
+// SupportsReasoningEffort reports whether this provider configuration sends
+// reasoning_effort before any endpoint-specific runtime rejection.
+func SupportsReasoningEffort(baseURL, model string, extra map[string]any) bool {
+	return !extraBodyDisablesThinking(extra) && sendsReasoningEffort(baseURL, model)
+}
+
 // sendsReasoningEffort reports whether a request for model at baseURL carries
 // reasoning effort. Local and LAN servers always get it: llama.cpp and the
 // like ignore what they don't know, and their model names say little.

@@ -11,9 +11,25 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/icehunter/conduit/internal/sse"
 )
+
+type progressTimeoutKey struct{}
+
+type progressTimeout struct {
+	duration time.Duration
+	cancel   context.CancelCauseFunc
+}
+
+// WithStreamProgressTimeout bounds waits for response headers and parsed SSE
+// events. It cancels the turn so the agent cannot retry a stalled request.
+// Each stream owns its timer, leaving tools and permission prompts untimed.
+func WithStreamProgressTimeout(ctx context.Context, duration time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	return context.WithValue(ctx, progressTimeoutKey{}, progressTimeout{duration, cancel}), func() { cancel(nil) }
+}
 
 // Stream is an open SSE connection. Call Next() until io.EOF; always Close().
 type Stream struct {
@@ -25,7 +41,9 @@ type Stream struct {
 	// idle is non-nil for streams built from a live HTTP response; nil for
 	// streams built via NewStreamFromReader (test fixtures), which have no
 	// idle-timeout behavior.
-	idle *idleTimeoutReadCloser
+	idle          *idleTimeoutReadCloser
+	progressTimer *time.Timer
+	progressLimit time.Duration
 }
 
 // Next returns the next non-skipped event, or io.EOF when the stream ends.
@@ -34,6 +52,11 @@ type Stream struct {
 // wraps ErrStreamTruncated.
 func (s *Stream) Next() (sse.Event, error) {
 	ev, err := s.parser.Next()
+	// The SSE parser discards pings and comments, which can otherwise
+	// keep a stalled model connected indefinitely.
+	if err == nil && s.progressTimer != nil {
+		s.progressTimer.Reset(s.progressLimit)
+	}
 	if err != nil && s.idle != nil && s.idle.TimedOut() {
 		return sse.Event{}, fmt.Errorf("api: stream: idle timeout — no data received for %s: %w: %w", streamIdleTimeout, ErrStreamIdleTimeout, err)
 	}
@@ -47,6 +70,9 @@ func (s *Stream) Next() (sse.Event, error) {
 func (s *Stream) Close() error {
 	if s.body == nil {
 		return nil
+	}
+	if s.progressTimer != nil {
+		s.progressTimer.Stop()
 	}
 	err := s.body.Close()
 	s.body = nil
@@ -70,7 +96,20 @@ func NewStreamFromReader(r io.ReadCloser) *Stream {
 // Reference: decoded/0158.js (create), 0137.js (SSE consumption), 4500.js
 // (retry semantics). The wire is HTTP+SSE — no protobuf/binary framing.
 func (c *Client) StreamMessage(ctx context.Context, req *MessageRequest) (*Stream, error) {
-	return c.transport.StreamMessage(ctx, c, req)
+	limit, ok := ctx.Value(progressTimeoutKey{}).(progressTimeout)
+	if !ok || limit.duration <= 0 {
+		return c.transport.StreamMessage(ctx, c, req)
+	}
+	timer := time.AfterFunc(limit.duration, func() {
+		limit.cancel(fmt.Errorf("provider stopped responding for %s. Try again or choose another model", limit.duration))
+	})
+	stream, err := c.transport.StreamMessage(ctx, c, req)
+	if err != nil {
+		timer.Stop()
+		return nil, err
+	}
+	stream.progressTimer, stream.progressLimit = timer, limit.duration
+	return stream, nil
 }
 
 // StreamMessage opens an Anthropic Messages API SSE stream at

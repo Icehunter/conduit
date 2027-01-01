@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 126 18" width="1260" height="180" role="img" aria-label="Conduit">
+<defs>
+ <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="0" x2="125"><stop stop-color="#ff50f6"/><stop offset=".52" stop-color="#cb52ff"/><stop offset="1" stop-color="#895aff"/></linearGradient>
+ <path id="letters" fill-rule="evenodd" d="
+ M2 0H16V4H4V12H16V16H2V14H0V2H2Z
+ M22 0H34V2H36V14H34V16H22V14H20V2H22Z M24 4V12H32V4Z
+ M40 0H44V3H47V6H50V9H52V0H56V16H52V13H49V10H46V7H44V16H40Z
+ M60 0H74V2H76V14H74V16H60Z M64 4V12H72V4Z
+ M80 0H84V12H92V0H96V14H94V16H82V14H80Z
+ M100 0H104V16H100Z M108 0H124V4H118V16H114V4H108Z"/>
+</defs>
+<use href="#letters" x="1.2" y="1.2" stroke="url(#ink)" stroke-width=".28" fill="none"/>
+<use href="#letters" fill="url(#ink)"/>
+<path fill="url(#ink)" d="M10 6H13V7H15V8H16V9H15V10H13V11H10V10H12V9H13V8H12V7H10Z"/>
+</svg>

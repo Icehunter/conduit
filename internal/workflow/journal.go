@@ -39,20 +39,20 @@ type Journal struct {
 	mu    sync.Mutex
 	w     *bufio.Writer
 	f     *os.File
-	prior map[string][]json.RawMessage
+	prior map[string]map[int]json.RawMessage
 }
 
 // OpenJournal creates journal.jsonl under dir for runID.
 func OpenJournal(dir, runID string) (*Journal, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("workflow: journal: %w", err)
 	}
 	path := filepath.Join(dir, "journal.jsonl")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644) //nolint:gosec // run directory is user-owned
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) //nolint:gosec // run directory is user-owned
 	if err != nil {
 		return nil, fmt.Errorf("workflow: journal: %w", err)
 	}
-	j := &Journal{Path: path, f: f, w: bufio.NewWriter(f), prior: map[string][]json.RawMessage{}}
+	j := &Journal{Path: path, f: f, w: bufio.NewWriter(f), prior: map[string]map[int]json.RawMessage{}}
 	j.write(JournalEntry{Type: "start", RunID: runID})
 	return j, nil
 }
@@ -69,7 +69,12 @@ func (j *Journal) LoadPrior(path, fromRunID string) error {
 	defer j.mu.Unlock()
 	for _, e := range entries {
 		if e.Type == "result" && e.Key != "" {
-			j.prior[e.Key] = append(j.prior[e.Key], e.Value)
+			// Concurrent identical calls may finish out of order, or leave
+			// gaps after cancellation. Never shift a later result into a gap.
+			if j.prior[e.Key] == nil {
+				j.prior[e.Key] = make(map[int]json.RawMessage)
+			}
+			j.prior[e.Key][e.Occ] = e.Value
 		}
 	}
 	j.write(JournalEntry{Type: "resumed", From: fromRunID})
@@ -81,12 +86,12 @@ func (j *Journal) LoadPrior(path, fromRunID string) error {
 func (j *Journal) Replay(key string, occ int) (json.RawMessage, bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	vals := j.prior[key]
-	if occ >= len(vals) {
+	value, ok := j.prior[key][occ]
+	if !ok {
 		return nil, false
 	}
-	j.write(JournalEntry{Type: "result", Key: key, Occ: occ, Cached: true, Value: vals[occ]})
-	return vals[occ], true
+	j.write(JournalEntry{Type: "result", Key: key, Occ: occ, Cached: true, Value: value})
+	return value, true
 }
 
 // Record writes a live agent result.

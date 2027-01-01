@@ -62,9 +62,24 @@ func LoadCost(path string) (CostSnapshot, error) {
 // 2. The first user message text (truncated to 60 runes).
 // 3. Empty string.
 func ExtractTitle(path string) string {
+	details, _ := ReadDetails(path)
+	return details.Title
+}
+
+// Details combines the title and most recent model selection in one metadata read.
+type Details struct {
+	Tag                            string
+	DesktopUsage                   CostSnapshot
+	DesktopCalls                   int
+	Title, Model, Family, Provider string
+}
+
+// ReadDetails reads local and rack sessions with the same metadata rules.
+func ReadDetails(path string) (Details, error) {
+	var details Details
 	data, err := readMeta(path)
 	if err != nil {
-		return ""
+		return details, err
 	}
 
 	var customTitle string
@@ -81,10 +96,26 @@ func ExtractTitle(path string) string {
 			continue
 		}
 		switch entry.Type {
+		case "tag":
+			if !entry.IsSidechain {
+				details.Tag = entry.Title
+			}
+		case "desktop_usage":
+			var sample CostSnapshot
+			if !entry.IsSidechain && json.Unmarshal(entry.Message, &sample) == nil {
+				details.DesktopUsage.InputTokens += sample.InputTokens
+				details.DesktopUsage.OutputTokens += sample.OutputTokens
+				details.DesktopUsage.CostUSD += sample.CostUSD
+				details.DesktopCalls++
+			}
+		case "session_settings":
+			if entry.SessionModel != "" {
+				details.Model, details.Family, details.Provider = entry.SessionModel, entry.SessionProvider, entry.Provider
+			}
 		case "custom-title":
 			customTitle = entry.Title
 		case "message", "user", "assistant":
-			if firstUserText == "" && len(entry.Message) > 0 {
+			if !entry.IsSidechain && firstUserText == "" && len(entry.Message) > 0 {
 				if msg, ok := entryAPIMessage(entry); ok && msg.Role == "user" {
 					for _, block := range msg.Content {
 						if block.Type == "text" && block.Text != "" {
@@ -104,7 +135,8 @@ func ExtractTitle(path string) string {
 	}
 
 	if customTitle != "" {
-		return customTitle
+		details.Title = customTitle
+		return details, nil
 	}
 	// Prefer real user message text; fall back to compact summary if no user
 	// turn was found (metadata-only or image-only sessions).
@@ -112,10 +144,10 @@ func ExtractTitle(path string) string {
 	if text == "" {
 		text = summaryFallback
 	}
-	if text == "" {
-		return ""
+	if text != "" {
+		details.Title = titleFromText(text)
 	}
-	return titleFromText(text)
+	return details, nil
 }
 
 // titleFromText derives a display title from a user message.
@@ -146,6 +178,9 @@ var promptPrefixTitles = []struct {
 }
 
 func titleFromText(text string) string {
+	// Desktop uploads are inlined after the prompt. Keep their names and
+	// contents out of history previews before whitespace normalization.
+	text, _, _ = strings.Cut(text, "\n\n<file_content path=")
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return ""

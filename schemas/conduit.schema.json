@@ -768,6 +768,9 @@
     "sessionStorage": {
       "type": "string"
     },
+    "sessionStorageURL": {
+      "type": "string"
+    },
     "theme": {
       "description": "Active palette name: dark, light, dark-daltonized, light-daltonized, dark-ansi, light-ansi, or a custom name from themes.",
       "type": "string"

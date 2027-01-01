@@ -11,5 +11,13 @@
     "@wakaru/unminify": "^0.2.2",
     "lebab": "^3.2.0",
     "prettier": "^3.4.0"
+  },
+  "overrides": {
+    "lebab": {
+      "glob": "^15.0.14"
+    },
+    "@wakaru/unminify": {
+      "zod": "^4.6.6"
+    }
   }
 }

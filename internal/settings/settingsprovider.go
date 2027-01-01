@@ -2,8 +2,10 @@ package settings
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 )
@@ -189,8 +191,21 @@ func SaveActiveProvider(value ActiveProviderSettings) error {
 
 // SaveRoleProvider persists a provider and assigns it to role.
 func SaveRoleProvider(role string, value ActiveProviderSettings) error {
-	if err := ValidateProviderSettings(value); err != nil {
-		return err
+	return SaveProviderAssignments(role, []ActiveProviderSettings{value})
+}
+
+// SaveProviderAssignments atomically registers the selected providers and
+// replaces one role or the ordered council list. An empty list clears it.
+func SaveProviderAssignments(role string, selected []ActiveProviderSettings) error {
+	if len(selected) > 1 && role != "council" {
+		return fmt.Errorf("only the council accepts multiple providers")
+	}
+	keys := make([]string, 0, len(selected))
+	for _, value := range selected {
+		if err := ValidateProviderSettings(value); err != nil {
+			return err
+		}
+		keys = append(keys, ProviderKey(value))
 	}
 	conduitConfigMu.Lock()
 	defer conduitConfigMu.Unlock()
@@ -203,8 +218,8 @@ func SaveRoleProvider(role string, value ActiveProviderSettings) error {
 		return err
 	}
 
-	if _, err := json.Marshal(value); err != nil {
-		return err
+	if raw == nil {
+		return fmt.Errorf("expected a configuration object")
 	}
 	if role == "" {
 		role = RoleDefault
@@ -212,11 +227,15 @@ func SaveRoleProvider(role string, value ActiveProviderSettings) error {
 
 	providers := map[string]ActiveProviderSettings{}
 	if existing := raw["providers"]; len(existing) > 0 {
-		_ = json.Unmarshal(existing, &providers)
+		if err := json.Unmarshal(existing, &providers); err != nil {
+			return err
+		}
 	}
 	roles := map[string]string{}
 	if existing := raw["roles"]; len(existing) > 0 {
-		_ = json.Unmarshal(existing, &roles)
+		if err := json.Unmarshal(existing, &roles); err != nil {
+			return err
+		}
 	}
 	var pools map[string]ProviderPoolSettings
 	if existing := raw["providerPools"]; len(existing) > 0 {
@@ -231,16 +250,55 @@ func SaveRoleProvider(role string, value ActiveProviderSettings) error {
 			raw["providerPools"] = encoded
 		}
 	}
-	providers, roles, _ = CanonicalizeProviderRegistry(providers, roles)
-	key := ProviderKey(value)
-	providers[key] = value
-	encodedProviders, err := json.Marshal(providers)
+	// Retain unrecognized provider fields when assigning an existing model.
+	var entries map[string]json.RawMessage
+	if existing := raw["providers"]; len(existing) > 0 {
+		if err := json.Unmarshal(existing, &entries); err != nil {
+			return err
+		}
+	}
+	if entries == nil {
+		entries = make(map[string]json.RawMessage)
+	}
+	for key, p := range providers {
+		if canonical := ProviderKey(p); canonical != key {
+			entries[canonical] = entries[key]
+			delete(entries, key)
+		}
+	}
+	_, roles, _ = CanonicalizeProviderRegistry(providers, roles)
+	for i, value := range selected {
+		key := keys[i]
+		if previous, ok := providers[key]; ok && reflect.DeepEqual(previous, value) {
+			continue
+		}
+		entries[key], err = json.Marshal(value)
+		if err != nil {
+			return err
+		}
+	}
+	encodedProviders, err := json.Marshal(entries)
 	if err != nil {
 		return err
 	}
 	raw["providers"] = encodedProviders
 
-	roles[role] = key
+	switch {
+	case role == "council":
+		// Match the /model picker's council roster values.
+		for i, key := range keys {
+			keys[i] = "provider:" + key
+		}
+		encoded, err := json.Marshal(keys)
+		if err != nil {
+			return err
+		}
+		raw["councilProviders"] = encoded
+	case len(keys) == 0:
+		delete(roles, role)
+	default:
+		roles[role] = keys[0]
+	}
 	encodedRoles, err := json.Marshal(roles)
 	if err != nil {
 		return err
@@ -317,14 +375,7 @@ func DeleteProviderEntry(key string) error {
 
 // ClearRoleProvider removes the provider assignment for a role.
 func ClearRoleProvider(role string) error {
-	if role == "" {
-		role = RoleDefault
-	}
-	return UpdateConduitConfig(func(cfg *ConduitConfig) {
-		if cfg.Roles != nil {
-			delete(cfg.Roles, role)
-		}
-	})
+	return SaveProviderAssignments(role, nil)
 }
 
 // RepairConduitProviderRegistry canonicalizes provider keys persisted in

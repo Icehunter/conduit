@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -57,9 +56,14 @@ type stdioClient struct {
 // communicating over stdio. The provided ctx controls the subprocess lifetime —
 // cancelling it kills the child process.
 func NewStdioClient(ctx context.Context, command string, args []string, env map[string]string) (Client, error) {
+	return newStdioClient(ctx, "", command, args, env)
+}
+
+func newStdioClient(ctx context.Context, cwd, command string, args []string, env map[string]string) (Client, error) {
 	cmd := exec.CommandContext(ctx, command, args...)
+	cmd.Dir = cwd
 	if len(env) > 0 {
-		cmd.Env = mergedStdioEnv(env)
+		cmd.Env = mergedStdioEnv(cmd.Environ(), env)
 	}
 
 	stdin, err := cmd.StdinPipe()
@@ -90,9 +94,7 @@ func NewStdioClient(ctx context.Context, command string, args []string, env map[
 	return c, nil
 }
 
-func mergedStdioEnv(env map[string]string) []string {
-	pairs := make([]string, 0, len(os.Environ())+len(env))
-	pairs = append(pairs, os.Environ()...)
+func mergedStdioEnv(pairs []string, env map[string]string) []string {
 	for k, v := range env {
 		pairs = append(pairs, k+"="+v)
 	}

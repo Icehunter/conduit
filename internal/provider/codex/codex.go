@@ -95,6 +95,12 @@ func (a *Authorizer) Authorize(ctx context.Context, kind string, _ map[string]st
 }
 
 func (a *Authorizer) AuthorizeBrowser(ctx context.Context) (*providerauth.ProviderCredential, error) {
+	return a.AuthorizeBrowserWithOpener(ctx, browserOpen)
+}
+
+// AuthorizeBrowserWithOpener lets a desktop client present the login URL
+// while keeping the verifier, callback and token exchange inside Go.
+func (a *Authorizer) AuthorizeBrowserWithOpener(ctx context.Context, open func(string) error) (*providerauth.ProviderCredential, error) {
 	listener, err := auth.NewCallbackListenerOnAddr(fmt.Sprintf("127.0.0.1:%d", OAuthPort), callbackPath)
 	if err != nil {
 		return nil, err
@@ -114,7 +120,7 @@ func (a *Authorizer) AuthorizeBrowser(ctx context.Context) (*providerauth.Provid
 		return nil, err
 	}
 	authURL := BuildAuthorizeURL(redirectURI, auth.S256Challenge(verifier), state)
-	if err := browserOpen(authURL); err != nil {
+	if err := open(authURL); err != nil {
 		return nil, fmt.Errorf("codex: open browser failed: %w; visit %s", err, authURL)
 	}
 

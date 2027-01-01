@@ -126,6 +126,22 @@ func (s *Store) Get(id string) (*Task, bool) {
 	return t, ok
 }
 
+// Snapshot copies the task fields exposed to concurrent desktop readers.
+func (s *Store) Snapshot() []Task {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Task, 0, len(s.ordered))
+	for _, id := range s.ordered {
+		if t := s.tasks[id]; t != nil {
+			copyTask := *t
+			copyTask.Metadata = nil
+			copyTask.Dependencies = slices.Clone(t.Dependencies)
+			out = append(out, copyTask)
+		}
+	}
+	return out
+}
+
 func (s *Store) List() []*Task {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

@@ -766,3 +766,35 @@ CC's mapping function sends `content: _(e.result)` — only the formatted `resul
 ## Optional rack sessions
 
 [Direct rack storage](scripts/rack/README.md) departs from file-backed session persistence. Native message loading, compaction boundaries and project IDs remain in use.
+
+## Conduit desktop extension
+
+Desktop orchestration in `internal/server/activity_*.go` uses local per-project,
+per-chat rosters and journals. Teammates resume from text checkpoints under
+fresh turn permissions. The chat Workflow tool runs synchronously and limits
+worktree agents to scoped file tools. UI prompt workflows stay tool-free.
+See [desktop parity](docs/DESKTOP-CLI-PARITY.md) for the runtime boundaries.
+
+The Tauri app in `apps/desktop` uses `cmd/conduit/mainserve.go` and
+`internal/server` for authenticated local HTTP and streaming agent events.
+Both `--serve` and `serve` select this Conduit-specific entry point. The
+desktop reuses CLI authentication, providers, permission gates and transcripts.
+
+Desktop-only additions include the Git context panel, explicit draft completion,
+in-memory FIFO follow-ups, resubscription snapshots and a 90-second model
+stream inactivity limit. The interactive terminal keeps its existing behavior.
+
+The desktop workspace adds read-only working-tree and index review, project
+text previews and local chat labels, pins and archives. A file or line review note
+goes into the draft. The terminal's pending-edits gate still owns selective
+hunk application. Desktop Plan requests carry their own mode through the
+queue and return a plan in chat. They preserve the selected session model.
+
+Desktop tool switches filter the Go registry per project. MCP definitions
+use CLI config scopes. Desktop activation requires separate approval for the
+current server configuration. See the [desktop inventory](docs/DESKTOP-UI-INVENTORY.md)
+for the remaining differences.
+
+### Desktop command and event coverage
+
+[Desktop CLI inventory](docs/DESKTOP-CLI-PARITY.md) maps literal Go commands and loop events to desktop surfaces. The desktop reuses prompt handlers and trusted project skills for review, keeps terminal operations separate and forks a transcript for rewind. The Rules grid edits only exact user Ask and Deny entries. It never rewrites project scope or conditional patterns.

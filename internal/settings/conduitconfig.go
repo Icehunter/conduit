@@ -19,11 +19,12 @@ var conduitConfigMu sync.Mutex
 // source, not a live dependency after first load.
 type ConduitConfig struct {
 	// SessionStorage selects local (default) or postgresql. User profile only.
-	SessionStorage   string                          `json:"sessionStorage,omitempty"`
-	ProviderPools    map[string]ProviderPoolSettings `json:"providerPools,omitempty"`
-	RolePools        map[string]string               `json:"rolePools,omitempty"`
-	DefinitionOfDone *DefinitionOfDoneSettings       `json:"definitionOfDone,omitempty"`
-	Episodes         *EpisodeSettings                `json:"episodes,omitempty"`
+	SessionStorage    string                          `json:"sessionStorage,omitempty"`
+	SessionStorageURL string                          `json:"sessionStorageURL,omitempty"`
+	ProviderPools     map[string]ProviderPoolSettings `json:"providerPools,omitempty"`
+	RolePools         map[string]string               `json:"rolePools,omitempty"`
+	DefinitionOfDone  *DefinitionOfDoneSettings       `json:"definitionOfDone,omitempty"`
+	Episodes          *EpisodeSettings                `json:"episodes,omitempty"`
 
 	// SchemaURL is the editor-hint "$schema" URL; kept so typed saves do not drop it.
 	SchemaURL string `json:"$schema,omitempty"`
@@ -185,6 +186,9 @@ func LoadConduitConfig() (ConduitConfig, error) {
 	if len(data) == 0 {
 		return ConduitConfig{}, nil
 	}
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return ConduitConfig{}, fmt.Errorf("conduit config: expected an object")
+	}
 	if err := validateCodingFields(data); err != nil {
 		return ConduitConfig{}, fmt.Errorf("conduit config: %w", err)
 	}
@@ -237,8 +241,8 @@ func ensureConduitConfigImported() error {
 			return err
 		}
 		if cfg.SchemaVersion == 0 {
-			cfg.SchemaVersion = currentConduitConfigSchemaVersion
-			return SaveConduitConfig(cfg)
+			// A schema stamp must not discard fields from other clients.
+			return saveRawKey(ConduitSettingsPath(), "schemaVersion", currentConduitConfigSchemaVersion)
 		}
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {

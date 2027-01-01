@@ -67,7 +67,8 @@ type Tool struct {
 	tool.NotDeferrable
 	// env holds session-level environment variables (from settings.Merged.Env)
 	// that each subprocess should inherit in addition to the process environment.
-	env map[string]string
+	env  map[string]string
+	jobs *bgjobs.Registry
 }
 
 // New returns a Bash tool that injects env into every subprocess it spawns.
@@ -78,9 +79,22 @@ func New(env map[string]string) *Tool { return &Tool{env: env} }
 func (*Tool) Name() string { return "Bash" }
 
 // Description is the prompt text the model sees.
-func (*Tool) Description() string {
+// RegisterJobs binds both the launcher and reader to a single session.
+func RegisterJobs(reg *tool.Registry, jobs *bgjobs.Registry) {
+	reg.Register(&Tool{jobs: jobs})
+	reg.Register(&OutputTool{jobs: jobs})
+}
+
+func (t *Tool) registry() *bgjobs.Registry {
+	if t.jobs != nil {
+		return t.jobs
+	}
+	return bgjobs.Default
+}
+
+func (t *Tool) Description() string {
 	follow := "If waiting for a background task you started with `run_in_background`, you will be notified when it completes — do not poll. "
-	if bgjobs.Default.Headless() {
+	if t.registry().Headless() {
 		follow = "If a background command exits while you are still working you will be notified, but it is terminated when you give your final response and no notification can follow that — so do not end your turn to wait for it; if you need its result, wait for it before giving your final response. "
 	}
 	return "Executes a given bash command in a fresh shell and returns the combined stdout and stderr. " +
@@ -319,7 +333,7 @@ func (t *Tool) startBackground(ctx context.Context, in Input, timeout time.Durat
 		env = append(env, k+"="+v)
 	}
 	owner := tool.ScopeFromContext(ctx)
-	job, err := bgjobs.Default.StartOwned(owner, in.Command, in.Description, timeout, tool.CwdFromContext(ctx), env)
+	job, err := t.registry().StartOwned(owner, in.Command, in.Description, timeout, tool.CwdFromContext(ctx), env)
 	if err != nil {
 		return tool.ErrorResult(fmt.Sprintf("failed to start background command: %v", err))
 	}
@@ -329,7 +343,7 @@ func (t *Tool) startBackground(ctx context.Context, in Input, timeout time.Durat
 		// A sub-agent or teammate has no way to be re-invoked by the job.
 		follow = "It is terminated when you give your final response and nothing will notify you when it exits — " +
 			"so do not end your turn to wait for it; if you need its result, check it with BashOutput before giving your final response."
-	case bgjobs.Default.Headless():
+	case t.registry().Headless():
 		follow = "If it exits while you are still working you will be notified, but it is terminated when you give your final response " +
 			"and no notification can follow that — so do not end your turn to wait for it; " +
 			"if you need its result, wait for it before giving your final response."
@@ -342,4 +356,4 @@ func (t *Tool) startBackground(ctx context.Context, in Input, timeout time.Durat
 
 // ReleaseScope implements tool.ScopeReleaser: the background commands a
 // sub-agent or teammate started are stopped, unannounced, when it finishes.
-func (*Tool) ReleaseScope(scope string) { bgjobs.Default.KillOwned(scope) }
+func (t *Tool) ReleaseScope(scope string) { t.registry().KillOwned(scope) }

@@ -230,10 +230,18 @@ func BuildRegistry(client *api.Client, mcpManager *mcp.Manager, lspManager *lsp.
 		reg.Register(rOpts.ExitWorktree)
 	}
 	if rOpts != nil {
-		reg.Register(rOpts.EnterPlan)
-		reg.Register(rOpts.ExitPlan)
-		reg.Register(rOpts.AskUser)
-		reg.Register(rOpts.Synthetic)
+		if rOpts.EnterPlan != nil {
+			reg.Register(rOpts.EnterPlan)
+		}
+		if rOpts.ExitPlan != nil {
+			reg.Register(rOpts.ExitPlan)
+		}
+		if rOpts.AskUser != nil {
+			reg.Register(rOpts.AskUser)
+		}
+		if rOpts.Synthetic != nil {
+			reg.Register(rOpts.Synthetic)
+		}
 		if rOpts.EnterAutoMode != nil {
 			reg.Register(rOpts.EnterAutoMode)
 		}

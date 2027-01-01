@@ -245,7 +245,7 @@ func firstAccountProvider(providers []settings.ActiveProviderSettings) settings.
 // accountProviderByKey resolves an explicit "provider:kind.account.model-id"
 // key (e.g. from a saved council-provider list, or a role assignment
 // persisted in conduit.json) against every known Claude model, not just the
-// picker's 3-item curated shortlist (accountModelNames) — a key referencing
+// picker's 4-item curated shortlist (AccountModelNames) — a key referencing
 // any valid model, old or new, curated-shortlist or not, must still resolve.
 func accountProviderByKey(providers []settings.ActiveProviderSettings, key string, modelCatalog *catalog.Catalog) (settings.ActiveProviderSettings, bool) {
 	for _, provider := range providers {
@@ -262,7 +262,7 @@ func accountProviderByKey(providers []settings.ActiveProviderSettings, key strin
 
 // allAnthropicModelIDs returns every Claude model ID conduit currently knows
 // about — the recognition set for parsing an explicit provider key. Distinct
-// from accountModelNames, which is a curated 3-item shortlist for picker
+// from AccountModelNames, which is a curated 4-item shortlist for picker
 // display. Unions the passed-in (live-fetched/cached, when available)
 // catalog with the builtin snapshot rather than picking one: the builtin
 // list still carries retired models (claude-3-opus-20240229 and similar)
@@ -326,7 +326,7 @@ func accountModelPickerItems(provider settings.ActiveProviderSettings) []PickerO
 	if provider.Account != "" {
 		section += " · " + provider.Account
 	}
-	models := accountModelNames()
+	models := AccountModelNames()
 	return []PickerOption{
 		{Label: section, Section: true},
 		{Value: providerPickerValue(provider, models[0]), Label: "Opus 5.6   — default"},
@@ -336,13 +336,13 @@ func accountModelPickerItems(provider settings.ActiveProviderSettings) []PickerO
 	}
 }
 
-// accountModelNames is a curated 4-tier shortlist (default / most capable /
+// AccountModelNames is a curated 4-tier shortlist (default / most capable /
 // balanced / fastest), not the full catalog: internal/catalog/builtin.go has
 // the rest. models[0] must stay in sync with internalmodel.Default: its label
 // above literally says "default", so a mismatch here makes that label a lie.
 // CC 2.1.358 split the two: the default model is the current Opus, the most
 // capable is the current Fable.
-func accountModelNames() []string {
+func AccountModelNames() []string {
 	return []string{internalmodel.Default, "claude-fable-5-2", "claude-sonnet-5-6", "claude-haiku-5-5"}
 }
 

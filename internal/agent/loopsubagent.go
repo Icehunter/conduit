@@ -57,6 +57,10 @@ type SubAgentSpec struct {
 	Role string
 	// Model overrides the child's model when non-empty. Takes precedence over Role.
 	Model string
+	// Effort overrides the inherited reasoning level for this child only.
+	Effort string
+	// ScopeTools can further restrict the inherited allowlist before dispatch.
+	ScopeTools func(*tool.Registry) *tool.Registry
 	// Tools is the tool allowlist. Empty/nil means inherit parent registry.
 	// Callers pass the canonical registry-key names (already alias-resolved).
 	Tools []string
@@ -200,9 +204,20 @@ func (l *Loop) runSubAgentOnce(ctx context.Context, prompt string, spec SubAgent
 		{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: prompt}}},
 	}
 	var totalUsage api.Usage
+	var observe func(LoopEvent)
+	var finish func(error)
+	if track := child.cfg.TrackChild; track != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		observe, finish = track(childID, label, model, cancel)
+	}
 	baseHandler := subAgentEventHandler(childID)
 	history, err := child.Run(ctx, msgs, func(ev LoopEvent) {
 		baseHandler(ev)
+		if observe != nil {
+			observe(ev)
+		}
 		if ev.Type == EventUsage {
 			totalUsage.InputTokens += ev.Usage.InputTokens
 			totalUsage.OutputTokens += ev.Usage.OutputTokens
@@ -212,6 +227,9 @@ func (l *Loop) runSubAgentOnce(ctx context.Context, prompt string, spec SubAgent
 	})
 	durationMs := time.Since(start).Milliseconds()
 
+	if finish != nil {
+		finish(err)
+	}
 	// The sub-agent has finished, however it ended. Fire SubagentStop before
 	// the result is packaged so a hook can observe the completion.
 	l.runSubagentStop(ctx)
@@ -454,9 +472,20 @@ func (l *Loop) runSubAgentWithModel(ctx context.Context, prompt string, client *
 		child.cfg.Model = model
 	}
 	var totalUsage api.Usage
+	var observe func(LoopEvent)
+	var finish func(error)
+	if track := child.cfg.TrackChild; track != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		observe, finish = track(childID, label, model, cancel)
+	}
 	baseHandler := subAgentEventHandler(childID)
 	history, err := child.Run(ctx, msgs, func(ev LoopEvent) {
 		baseHandler(ev)
+		if observe != nil {
+			observe(ev)
+		}
 		if ev.Type == EventUsage {
 			totalUsage.InputTokens += ev.Usage.InputTokens
 			totalUsage.OutputTokens += ev.Usage.OutputTokens
@@ -465,6 +494,9 @@ func (l *Loop) runSubAgentWithModel(ctx context.Context, prompt string, client *
 		}
 	})
 
+	if finish != nil {
+		finish(err)
+	}
 	// The sub-agent has finished, however it ended. Fire SubagentStop before
 	// the result is packaged so a hook can observe the completion.
 	l.runSubagentStop(ctx)

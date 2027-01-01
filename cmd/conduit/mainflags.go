@@ -23,7 +23,7 @@ func registerFlags(f *cliFlags) {
 	flag.StringVar(&f.ResumeID, "resume", "", "resume a specific session (session UUID or path to .jsonl file)")
 	flag.StringVar(&f.ResumeID, "r", "", "alias for --resume")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: conduit [version] | conduit --print \"prompt\" | conduit [--continue|--resume <id>] (REPL)")
+		fmt.Fprintln(os.Stderr, "usage: conduit [version] | conduit --serve (alias: serve) | conduit --print \"prompt\" | conduit [--continue|--resume <id>] (REPL)")
 		fmt.Fprintln(os.Stderr, "       Login and logout are managed via /login and /logout inside the REPL.")
 		flag.PrintDefaults()
 	}

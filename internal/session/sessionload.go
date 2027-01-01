@@ -80,7 +80,9 @@ func parseTranscript(r io.Reader) ([]api.Message, error) {
 			bridges = make(map[string]string)
 			continue
 		}
-		if !isLoadableTranscriptEntry(entry.Type) || len(entry.Message) == 0 {
+		// A child message can bridge a main-thread UUID chain, but its
+		// contents must never become part of resumed parent history.
+		if entry.IsSidechain || !isLoadableTranscriptEntry(entry.Type) || len(entry.Message) == 0 {
 			addTranscriptBridge(bridges, entry)
 			continue
 		}
@@ -139,20 +141,7 @@ func recordsToMessages(records []transcriptRecord) []api.Message {
 }
 
 func buildLatestTranscriptChain(records []transcriptRecord, byUUID map[string]transcriptRecord, bridges map[string]string) []transcriptRecord {
-	latest := transcriptRecord{}
-	found := false
-	for i := len(records) - 1; i >= 0; i-- {
-		if records[i].entry.IsSidechain {
-			continue
-		}
-		latest = records[i]
-		found = true
-		break
-	}
-	if !found {
-		latest = records[len(records)-1]
-	}
-
+	latest := records[len(records)-1]
 	var chain []transcriptRecord
 	seen := make(map[string]bool)
 	for {

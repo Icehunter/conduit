@@ -4,6 +4,7 @@
 //
 //	conduit                      Full-screen Bubble Tea TUI.
 //	conduit --print "prompt"     One-shot streaming response.
+//	conduit serve                Local HTTP + SSE server (docs/DESKTOP-SERVER-API.md).
 //	conduit version              Print binary version.
 //	conduit update               Check GitHub for a newer release.
 //	conduit mcp <subcommand>     Manage MCP servers (add/list/get/remove/add-json).
@@ -47,6 +48,9 @@ func main() {
 }
 
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "--serve" {
+		return runServe(os.Args[2:])
+	}
 	var f cliFlags
 	registerFlags(&f)
 	flag.Parse()
@@ -65,6 +69,8 @@ func run() error {
 		return nil
 	case "update":
 		return runUpdate()
+	case "serve":
+		return runServe(args[1:])
 	case "mcp":
 		return runMCPCmd(args[1:])
 	case "config":

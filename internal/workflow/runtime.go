@@ -10,6 +10,7 @@ import (
 	"math"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -98,8 +99,8 @@ type engine struct {
 	opts  Options
 	sem   chan struct{}
 	count atomic.Int64
-	// occurrences counts journal-key repeats so identical prompts map to
-	// distinct cached results.
+	// Parallel child VMs share the occurrence counter for each journal key.
+	occMu       sync.Mutex
 	occurrences map[string]int
 }
 
@@ -356,20 +357,27 @@ func (e *engine) execScript(script *Script, args json.RawMessage, childName stri
 		node := &Node{Seq: n, Label: req.Label, Phase: req.Phase, Status: NodeQueued, StartedAt: time.Now(), Child: childName}
 		e.run.addNode(node)
 
-		key := journalKey(req.Prompt, optsRaw)
-		occ := e.occurrences[key]
-		e.occurrences[key] = occ + 1
+		p, resolve, _ := vm.NewPromise()
+		var key string
+		var occ int
 		if e.opts.Journal != nil {
+			key = journalKey(req.Prompt, optsRaw)
+			e.occMu.Lock()
+			occ = e.occurrences[key]
+			e.occurrences[key] = occ + 1
+			e.occMu.Unlock()
 			if cached, ok := e.opts.Journal.Replay(key, occ); ok {
 				e.run.updateNode(node, func(n *Node) {
 					n.Status = NodeCached
 					n.DoneAt = time.Now()
 				})
-				return fromJSON(cached)
+				if err := resolve(fromJSON(cached)); err != nil {
+					throwErr(fmt.Errorf("agent(): resolve cached result: %w", err))
+				}
+				return vm.ToValue(p)
 			}
 		}
 
-		p, resolve, _ := vm.NewPromise()
 		go func() {
 			select {
 			case e.sem <- struct{}{}:

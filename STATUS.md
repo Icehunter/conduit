@@ -311,10 +311,20 @@ In [rack mode](scripts/rack/README.md), sessions, resume, `/search` and `session
 | Async-dialog keystroke guard | ✅ | Permission prompt, plan approval, diff review, and AskUserQuestion overlays each carry `guardFirstKey`; the first non-Esc key after async open is swallowed, preventing buffered Enter/Space from auto-accepting |
 | Mid-agent draft preservation | ✅ | Queued messages drain to the input box only when it is empty; an arriving `agentDone` event never clobbers an in-progress draft |
 | Agent Teams strip + agent log panel | ✅ | `internal/tui/teampanes.go` (flat status strip, Ctrl+G toggle) + `internal/tui/subagentpanel.go` (Enter drills into per-agent log); `x` kills the selected running teammate via `team.Team.Cancel` without shutting down the rest of the team |
-| `conduit serve` (local server) | 🔲 | C-O4: session/message/event endpoints |
+| `conduit --serve` / `conduit serve` | ✅ | Loopback HTTP and SSE for accounts, providers, models, sessions, chat, stop and permission responses |
 | `conduit attach` (attach client) | 🔲 | C-O4 |
-| Multi-session switcher panel | 🔲 | C-O5: depends on server spine |
-| Desktop app | 🚫 | Deferred until server API is stable |
+| Multi-session switcher panel | 🔶 | Desktop history supports switching projects, resuming active chats and opening approvals. Fork navigation is pending. |
+| Desktop runtime | 🔶 | Trusted turn-scoped LSP, MCP sign-in and approval, direct local routing, images and PDFs, structured tasks, saved workflows and per-chat team controls. Within a project the local route follows the draft across chat switches. Team rosters, assignment summaries, settings and workflow journals survive restart. Replay requires a matching saved provider destination. Workflow agents support effort and Git worktree overrides. Live tool calls stop at turn end. See [runtime coverage](docs/DESKTOP-CLI-PARITY.md). |
+| Desktop activity | ✅ | Per-chat follow-up queues, bounded Stop, stream recovery, prompt recall, optional Honcho or Hindsight draft suggestions, text attachments, provider removal and Git context. Live run details survive reconnects. Session tasks, command output, subagents, parallel prompts, queue edits, steering and one-time follow-ups are available during a run. |
+| Desktop app | ✅ | Tauri bundles the Go CLI. First run and Add provider support GitHub Copilot device codes and ChatGPT / Codex and Grok / xAI browser OAuth. Tested with simulated providers. HeroUI Pro dashboard includes onboarding, project selection, session search and resume, streaming chat, tools, approvals, stop, searchable settings, seven model roles, mid-chat model changes, supported effort controls, themes and text size. Verified on macOS with a synthetic OpenAI-compatible endpoint. |
+| Desktop theme | ✅ | The [Conduit Code](apps/desktop/README.md#design-system) HeroUI Pro draft stores Glass with both Mauve palettes and translucent surfaces. The app uses local Inter and Gravity UI icons. Chromium and WebKit checks cover theme switching, accent color and overlay opacity. |
+| Desktop commands | 🔶 | [Command and event inventory](docs/DESKTOP-CLI-PARITY.md). Prompt previews, side questions, scoped search, shared titles and tags, local fork and rewind, export, session statistics and council history. Terminal-only actions remain. |
+| Repository connections | ✅ | Settings → Connections manages shared GitHub, GitLab and Gitea accounts. Browser login requires a registered client ID. HTTPS self-hosted servers, token fallback and Code Review selection tested with fixtures. |
+| Desktop panes | ✅ | Space and Code Review replace chat while preserving drafts. Code Review setup uses OpenFlare Cloud’s canvas rain in Conduit purple and stays static with reduced motion. GitHub, GitLab and Gitea setup, open requests, diff previews and editable review drafts were tested using simulated repositories. |
+| Desktop workspace | 🔶 | [Feature inventory](docs/DESKTOP-UI-INVENTORY.md). Resizable HeroUI Pro history and Context with persisted widths and visibility, compact drawers, searchable Settings modal, quick actions, back/forward with drafts, pin/rename/archive, unread markers, one HeroUI Pro FloatingToc per conversation for prompt navigation, local chat deletion with optional upload retention, project removal, Space, Nero follow-ups, per-turn Plan, usage, text previews and file drops. HeroUI Pro FileTree loads folders on expansion. Split/unified diffs support searchable changed paths and file and line notes to draft. Includes file and hunk stage/unstage, detached worktrees, revision-checked text edits, static HTML previews and confirmed one-shot commands and an interactive PTY in trusted projects. Pinnable workspace tools include a private browser and local iOS simulator with grouped device selection, creation, confirmed shutdown, bezel, zoom, PNG screenshots, MOV recording and optional private idb streaming with buffered frame display, rotation, tap, swipe, text and Home controls. Expand and restore preserve the active workspace tab. Both desktop panes slide on toggle and respect reduced motion. Persistent threads, hunk edits and PR review remain open. |
+| Desktop decisions | 🔶 | Interactive questions, default-mode Plan exit, staged edit review and consent-based tool-free Council synthesis. No persistent deliberation journal. |
+| Desktop runtime | 🔶 | Usage, retries, model failover, manual compaction, project notes, output style, trust, verified coding, described permission segments and bulk user Ask/Deny rules, provider diagnostics and repetition guard. Timers are local to the running sidecar. |
+| Desktop tools | 🔶 | Settings and Context share project tool updates. Runtime groups redacted hooks and rules. Private MCP server setup, enable/test/remove, installed skills, agents and plugins. MCP OAuth and plugin installation remain outside the desktop. |
 | IDE extension | 🚫 | Deferred; Zed first via ACP |
 
 ---
@@ -373,6 +383,7 @@ In [rack mode](scripts/rack/README.md), sessions, resume, `/search` and `session
 | Homebrew (`icehunter/tap/conduit`) | ✅ | `brew install icehunter/tap/conduit` |
 | Scoop (Windows) | ✅ | |
 | GitHub Releases (GoReleaser) | ✅ | macOS/Linux/Windows amd64+arm64 |
+| Desktop packages | 🔶 | [Actions workflow](.github/workflows/desktop.yml) for native x64 and ARM64 builds of macOS ZIP, Linux deb and Windows NSIS. Manual builds on main upload checked artifacts. Windows signing and automatic publishing are outside this workflow. |
 | Passive update notifier | ✅ | 24h cache; install-method-aware hint |
 | winget (Microsoft) | 🔲 | Manual review pending; deferred until demand |
 
@@ -390,11 +401,11 @@ defined in full.
 | C-O1: LSP confidence | Tool tests; 15+ server registry; config overrides; documentSymbol/workspaceSymbol/implementation/callHierarchy | ✅ | Focused restart/diagnostics actions deferred |
 | C-O2: Model catalog | Catalog fetch/cache; `/models --refresh`; catalog-assisted provider form; provider credentials expose catalog models; capability display in picker | ✅ | Catwalk evaluation recorded below |
 | C-O3: Provider auth | Provider-auth interface; Accounts tab; API-key flows (OpenAI/Gemini/OpenRouter); provider entries reference secure credential aliases | ✅ | Copilot/ChatGPT deferred by plan constraint |
-| C-O4: Local server spine | `conduit serve`; `conduit attach`; session/message/permission/event/file-read endpoints | 🔲 | Plan §4; file-read tracker is a C-O4 deliverable, not C-O4.5 |
+| C-O4: Local server spine | Local HTTP and SSE server, sessions, messages, permissions and events | 🔶 | Attach client and file-read tracker pending |
 | C-O4.5: Runtime polish | Config JSON schema ✅ (`internal/settings/schema`, `conduit config schema`); background job tracking (✅ Bash `run_in_background` jobs: `internal/bgjobs`, `BashOutput`, `/bashes`); broader project instruction files (AGENTS.md, copilot-instructions, .cursor/rules ✅); prompt-submit hook ✅ (UserPromptSubmit) | ✅ | Plan §4.5; instruction files done in `internal/instructions`; files over 40000 bytes are cut on a UTF-8 boundary and the marker lists the dropped markdown headings (fence-aware, max 15) |
-| C-O5: Multi-session UI | Session switcher; new session creation; background status; fork/parent navigation | 🔲 | Needs C-O4 |
+| C-O5: Multi-session UI | Desktop session switcher and new chats | 🔶 | Recent projects, local pin/rename/archive, active sessions and pending approvals. Fork navigation pending |
 | C-O6: Share & import | Local bundle export/import; optional remote endpoint; redaction checklist | 🔲 | Plan §6; two-phase: local bundle first, remote second |
-| C-O7: Editor & desktop | `conduit acp`; Zed extension; VS Code/Cursor/Windsurf; desktop sidecar | 🔲 | Plan §7; needs C-O4 server API stable |
+| C-O7: Editor & desktop | Tauri sidecar and desktop dashboard | 🔶 | ACP and editor integrations pending |
 
 ---
 
@@ -458,3 +469,7 @@ Corrected above.
 - Dynamic provider execution that bypasses typed streaming adapters
 - Remote sharing enabled by default
 - Auto-download of LSP language servers
+
+## PostgreSQL over HTTPS
+
+Set `sessionStorageURL` to an HTTPS origin in the user profile alongside `sessionStorage: "postgresql"` for direct session reads, writes and search. Omitting the URL preserves existing loopback setups. Local storage remains the default.

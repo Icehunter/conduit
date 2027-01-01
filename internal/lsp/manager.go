@@ -104,6 +104,7 @@ var alternateServers = map[string]serverSpec{
 
 // Manager owns one *Client per language and starts servers on demand.
 type Manager struct {
+	root      string
 	mu        sync.Mutex
 	clients   map[string]*Client        // langKey → client
 	status    sync.Map                  // langKey → ServerStatus
@@ -150,6 +151,34 @@ func (m *Manager) latchConnected() {
 // ServerFor returns the running LSP client for the given file path, launching
 // the appropriate language server if it has not been started yet.
 func (m *Manager) ServerFor(ctx context.Context, filePath string) (*Client, error) {
+	return m.serverFor(ctx, ctx, filePath)
+}
+
+// WarmWorkspace starts the first available language before model tool selection.
+// Other languages start on demand. Use a fresh manager per desktop turn.
+func WarmWorkspace(ctx context.Context, cwd string, overrides map[string]ServerOverride) *Manager {
+	m := NewManagerWithOverrides(overrides)
+	m.root = cwd
+	initCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	seen := map[string]bool{}
+	for ext := range m.scanWorkspaceExtensions(cwd) {
+		if initCtx.Err() != nil {
+			break
+		}
+		key := languageKey(ext)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if _, err := m.serverFor(ctx, initCtx, "warmup"+ext); err == nil {
+			break
+		}
+	}
+	return m
+}
+
+func (m *Manager) serverFor(ctx, initCtx context.Context, filePath string) (*Client, error) {
 	ext := strings.ToLower(filepath.Ext(filePath))
 	base := strings.ToLower(filepath.Base(filePath))
 
@@ -202,7 +231,7 @@ func (m *Manager) ServerFor(ctx context.Context, filePath string) (*Client, erro
 		envVars = ov.Env
 	}
 
-	cl, err := newClientWithEnv(ctx, chosenSpec.cmd, chosenSpec.args, envVars)
+	cl, err := newWorkspaceClient(ctx, initCtx, m.root, chosenSpec.cmd, chosenSpec.args, envVars)
 	if err != nil {
 		m.status.Store(langKey, StatusBroken)
 		return nil, fmt.Errorf("lsp: start server for %q: %w", langKey, err)

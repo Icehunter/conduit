@@ -1,0 +1,123 @@
+/*
+ * HeroUI Pro Theme
+ * Add this to your globals.css after importing @heroui/styles
+ * Only includes variables customized from the selected theme
+ * @see https://heroui.com/docs/react/getting-started/theming
+ */
+
+/*
+ * Font: Inter
+ * Load this font in your app:
+ * <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet" />
+ */
+@import "@heroui-pro/react/themes/glass";
+
+html.glass-light,
+html[data-theme="glass-light"],
+html.glass-dark,
+html[data-theme="glass-dark"] {
+  /* Border Radius */
+  --radius: 0.25rem;
+  --field-radius: 0.25rem;
+
+  /* Desktop mappings from colors.eclipse and the exported scrollbar token. */
+  --eclipse: #23202A;
+  --scrollbar-thumb: var(--scrollbar);
+}
+
+html.glass-light,
+html[data-theme="glass-light"] {
+  /* Theme Colors */
+  --background: oklch(95.40% 0.0124 301.05);
+  --foreground: oklch(25.13% 0.0191 298.71);
+  --muted: oklch(58.11% 0.0296 299.83);
+  --scrollbar: oklch(81.92% 0.0202 302.02);
+  --surface: light-dark(rgba(247, 246, 252, 0.8), rgba(23, 20, 30, 0.8));
+  --surface-foreground: oklch(25.13% 0.0191 298.71);
+  --surface-secondary: light-dark(rgba(239, 237, 246, 0.5), rgba(33, 29, 39, 0.5));
+  --surface-secondary-foreground: oklch(25.13% 0.0191 298.71);
+  --surface-tertiary: light-dark(rgba(235, 231, 243, 0.7), rgba(40, 36, 47, 0.7));
+  --surface-tertiary-foreground: oklch(25.13% 0.0191 298.71);
+  --overlay: light-dark(rgba(247, 246, 252, 0.8), rgba(23, 20, 30, 0.8));
+  --overlay-foreground: oklch(25.13% 0.0191 298.71);
+  --default: oklch(92.00% 0.0123 296.14);
+  --default-foreground: oklch(25.13% 0.0191 298.71);
+  --accent: oklch(55.10% 0.1799 300.13);
+  --accent-foreground: oklch(99.11% 0.0001 263.28);
+  --success: oklch(73.29% 0.1934 150.84);
+  --success-foreground: oklch(25.13% 0.0191 298.71);
+  --warning: oklch(78.19% 0.1584 72.32);
+  --warning-foreground: oklch(25.13% 0.0191 298.71);
+  --danger: oklch(65.32% 0.2328 25.73);
+  --danger-foreground: oklch(99.11% 0.0001 263.28);
+  --field-background: oklch(96.93% 0.0068 295.08);
+  --field-foreground: oklch(25.13% 0.0191 298.71);
+  --field-placeholder: oklch(58.11% 0.0296 299.83);
+  --field-border: oklch(88.03% 0.0196 298.90);
+  --segment: oklch(100.00% 0.0001 263.28);
+  --segment-foreground: oklch(25.13% 0.0191 298.71);
+  --border: oklch(87.94% 0.0156 302.35);
+  --separator: oklch(91.94% 0.0097 298.96);
+  --focus: oklch(55.10% 0.1799 300.13);
+  --backdrop: light-dark(rgba(102, 94, 119, 0.4), rgba(0, 0, 0, 0.5));
+
+  /* Charts */
+  --chart-1: oklch(41.96% 0.1393 300.02);
+  --chart-2: oklch(50.00% 0.1602 300.16);
+  --chart-3: oklch(55.10% 0.1799 300.13);
+  --chart-4: oklch(64.97% 0.1403 300.19);
+  --chart-5: oklch(75.03% 0.0990 299.52);
+
+  /* Design Theme */
+  --glass-pinned-surface: light-dark(#F7F6FC, #17141E);
+  --glass-pinned-surface-secondary: light-dark(#EFEDF6, #211D27);
+}
+
+html.glass-dark,
+html[data-theme="glass-dark"] {
+  color-scheme: dark;
+  /* Theme Colors */
+  --background: oklch(16.01% 0.0216 302.35);
+  --foreground: oklch(99.11% 0.0001 263.28);
+  --muted: oklch(65.10% 0.0196 299.78);
+  --scrollbar: oklch(34.95% 0.0213 300.47);
+  --surface: light-dark(rgba(247, 246, 252, 0.8), rgba(23, 20, 30, 0.8));
+  --surface-foreground: oklch(99.11% 0.0001 263.28);
+  --surface-secondary: light-dark(rgba(239, 237, 246, 0.5), rgba(33, 29, 39, 0.5));
+  --surface-secondary-foreground: oklch(99.11% 0.0001 263.28);
+  --surface-tertiary: light-dark(rgba(235, 231, 243, 0.7), rgba(40, 36, 47, 0.7));
+  --surface-tertiary-foreground: oklch(99.11% 0.0001 263.28);
+  --overlay: light-dark(rgba(247, 246, 252, 0.8), rgba(23, 20, 30, 0.8));
+  --overlay-foreground: oklch(99.11% 0.0001 263.28);
+  --default: oklch(25.96% 0.0190 298.76);
+  --default-foreground: oklch(99.11% 0.0001 263.28);
+  --accent: oklch(69.90% 0.1605 299.88);
+  --accent-foreground: oklch(14.86% 0.0197 299.39);
+  --success: oklch(73.29% 0.1934 150.84);
+  --success-foreground: oklch(19.96% 0.0202 298.28);
+  --warning: oklch(82.04% 0.1388 76.34);
+  --warning-foreground: oklch(19.96% 0.0202 298.28);
+  --danger: oklch(59.40% 0.1967 24.62);
+  --danger-foreground: oklch(99.11% 0.0001 263.28);
+  --field-background: oklch(22.10% 0.0179 300.15);
+  --field-foreground: oklch(99.11% 0.0001 263.28);
+  --field-placeholder: oklch(65.10% 0.0196 299.78);
+  --field-border: oklch(32.02% 0.0254 301.25);
+  --segment: oklch(28.02% 0.0263 301.02);
+  --segment-foreground: oklch(99.11% 0.0001 263.28);
+  --border: oklch(30.08% 0.0200 297.63);
+  --separator: oklch(28.02% 0.0186 298.87);
+  --focus: oklch(69.90% 0.1605 299.88);
+  --backdrop: light-dark(rgba(102, 94, 119, 0.4), rgba(0, 0, 0, 0.5));
+
+  /* Charts */
+  --chart-1: oklch(50.00% 0.1202 299.66);
+  --chart-2: oklch(60.04% 0.1408 300.05);
+  --chart-3: oklch(69.90% 0.1605 299.88);
+  --chart-4: oklch(77.91% 0.1210 300.01);
+  --chart-5: oklch(85.06% 0.0791 299.41);
+
+  /* Design Theme */
+  --glass-pinned-surface: light-dark(#F7F6FC, #17141E);
+  --glass-pinned-surface-secondary: light-dark(#EFEDF6, #211D27);
+}

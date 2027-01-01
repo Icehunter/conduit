@@ -1179,3 +1179,18 @@ func TestFilterUntrustedHooks_DropsProjectUserPromptSubmit(t *testing.T) {
 		t.Errorf("trusted: UserPromptSubmit = %+v, want both", got.UserPromptSubmit)
 	}
 }
+
+func TestUntrustedDesktopAndCLIHookSources(t *testing.T) {
+	cwd := t.TempDir()
+	user := HookMatcher{SourceFile: filepath.Join(t.TempDir(), ".conduit", "conduit.json")}
+	h := HooksSettings{PreToolUse: []HookMatcher{user}}
+	for _, dir := range []string{".claude", ".conduit"} {
+		h.PreToolUse = append(h.PreToolUse, HookMatcher{SourceFile: filepath.Join(cwd, dir, "settings.json")})
+	}
+	if got := FilterUntrustedHooks(&h, cwd, false).PreToolUse; len(got) != 1 || got[0].SourceFile != user.SourceFile {
+		t.Fatalf("untrusted hooks %v", got)
+	}
+	if got := FilterUntrustedHooks(&h, cwd, true).PreToolUse; len(got) != 3 {
+		t.Fatalf("trusted hooks %v", got)
+	}
+}

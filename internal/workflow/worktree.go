@@ -99,18 +99,18 @@ func (w *Worktree) Remove(ctx context.Context, force bool) error {
 func (w *Worktree) Finish(ctx context.Context) (kept string, err error) {
 	dirty, err := w.Dirty(ctx)
 	if err != nil {
-		w.unlock(ctx)
+		w.Keep(ctx)
 		return w.Path, err
 	}
 	if dirty {
-		w.unlock(ctx)
+		w.Keep(ctx)
 		return w.Path, nil
 	}
 	// A clean tree can still hold commits on the detached HEAD; removing it
 	// would orphan them.
 	committed, err := w.Committed(ctx)
 	if err != nil || committed {
-		w.unlock(ctx)
+		w.Keep(ctx)
 		return w.Path, err
 	}
 	return "", w.Remove(ctx, false)
@@ -174,9 +174,9 @@ func excludeWorktrees(ctx context.Context, root string) error {
 
 func lockReason() string { return fmt.Sprintf("conduit pid %d", os.Getpid()) }
 
-// unlock releases the creation lock so the kept worktree can be managed with
+// Keep releases the creation lock so the kept worktree can be managed with
 // plain git commands.
-func (w *Worktree) unlock(ctx context.Context) {
+func (w *Worktree) Keep(ctx context.Context) {
 	_ = exec.CommandContext(ctx, "git", "-C", w.root, "worktree", "unlock", w.Path).Run() //nolint:gosec // fixed argv
 }
 

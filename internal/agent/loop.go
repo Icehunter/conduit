@@ -385,6 +385,11 @@ type LoopConfig struct {
 	// TaskStore is the task store used by SpawnTeammate for self-claim logic.
 	// nil uses tasktool.GlobalStore(). Set in tests to isolate task state.
 	TaskStore *tasktool.Store
+
+	// TakeSteer transfers a pending desktop follow-up into the active root turn.
+	TakeSteer func() string
+	// TrackChild observes child activity without exposing its internal reasoning.
+	TrackChild func(id, label, model string, stop context.CancelFunc) (func(LoopEvent), func(error))
 }
 
 // Loop drives the agentic query cycle.
@@ -1621,6 +1626,11 @@ func (l *Loop) RunPrompt(ctx context.Context, prompt UserPrompt, messages []api.
 		// running, append it as a user turn now so the model sees it before
 		// the next API call — without interrupting the current turn.
 		// Steers sent before this point arrive together, in order.
+		if !l.child && l.cfg.TakeSteer != nil && ctx.Err() == nil {
+			if text := l.cfg.TakeSteer(); text != "" {
+				l.InjectSteerMessage(text)
+			}
+		}
 		if p := l.steerMsg.Swap(nil); p != nil && len(*p) > 0 {
 			msgs = append(msgs, api.Message{Role: "user", Content: *p})
 			userTurn = true

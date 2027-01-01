@@ -441,7 +441,7 @@ func openClient(ctx context.Context, cfg ServerConfig, bearer string, expand fun
 		for k, v := range cfg.Env {
 			envMap[k] = expand(v)
 		}
-		return NewStdioClient(ctx, cmd, args, envMap)
+		return newStdioClient(ctx, cfg.launchDir, cmd, args, envMap)
 	case "sse", "http":
 		hdrs := remoteHeaders(cfg, bearer, expand)
 		return NewHTTPClient(expand(cfg.URL), hdrs), nil
@@ -873,4 +873,21 @@ type NamedTool struct {
 	Prefix        string
 	Def           ToolDef
 	QualifiedName string
+}
+
+// ConnectionGate previews the same checks as Reconnect without opening a
+// transport. A nil result means the server is allowed to connect.
+func ConnectionGate(name string, cfg ServerConfig, cwd string, trusted bool) *ConnectedServer {
+	return gated(name, cfg, cwd, trusted)
+}
+
+// ConnectConfigured uses a caller-approved config snapshot without a second
+// disk lookup that could select a different program after approval. It still
+// enforces project trust, MCP approval and the disabled list.
+func (m *Manager) ConnectConfigured(ctx context.Context, name string, cfg ServerConfig, cwd string, trusted bool) {
+	lock := m.connLock(name)
+	lock.Lock()
+	defer lock.Unlock()
+	cfg.launchDir = cwd
+	m.connectLocked(ctx, name, cfg, cwd, trusted)
 }

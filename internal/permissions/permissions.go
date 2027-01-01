@@ -46,8 +46,9 @@ const (
 
 // Gate holds the active permission state for a session.
 type Gate struct {
-	mu   sync.RWMutex
-	mode Mode
+	interactivePlanExit bool
+	mu                  sync.RWMutex
+	mode                Mode
 	// maxMode is the permission ceiling established when a gate is cloned from a
 	// parent. SetMode will not raise the mode above this ceiling, preventing
 	// sub-agents from escalating beyond the permission level of their parent.
@@ -405,6 +406,14 @@ func underAny(cwd, path string, roots []string) bool {
 	return false
 }
 
+// SetInteractivePlanExit permits a root client with an installed approval
+// callback to present a proposed plan. Clones never inherit this option.
+func (g *Gate) SetInteractivePlanExit(enabled bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.interactivePlanExit = enabled
+}
+
 // Check determines whether toolName with toolInput may run.
 // toolInput is the raw argument string (e.g. the command for Bash).
 func (g *Gate) Check(toolName, toolInput string) Decision {
@@ -416,6 +425,7 @@ func (g *Gate) Check(toolName, toolInput string) Decision {
 
 	g.mu.RLock()
 	mode := g.mode
+	interactivePlanExit := g.interactivePlanExit
 	cwd := g.cwd
 	trustedRoots := g.trustedRoots
 	allow := g.allow
@@ -481,7 +491,7 @@ func (g *Gate) Check(toolName, toolInput string) Decision {
 		}
 		// Sub-agent children are capped at plan mode (Gate.Clone/maxMode), so
 		// spawning one cannot escape the read-only boundary.
-		if mode == ModePlan && toolName == "Task" {
+		if mode == ModePlan && (toolName == "Task" || (interactivePlanExit && toolName == "ExitPlanMode")) {
 			return DecisionAllow
 		}
 		return DecisionDeny

@@ -17,6 +17,10 @@ type ServerConfig struct {
 	Args    []string          `json:"args,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
 
+	// launchDir is set only by the caller that selected the project.
+	// It must never be accepted from a server configuration file.
+	launchDir string
+
 	// SSE / HTTP fields
 	URL     string            `json:"url,omitempty"`
 	Headers map[string]string `json:"headers,omitempty"`

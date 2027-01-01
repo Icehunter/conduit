@@ -70,8 +70,8 @@ type input struct {
 	Kind      string `json:"kind,omitempty"`
 }
 
-func (t *Tool) Execute(_ context.Context, raw json.RawMessage) (tool.Result, error) {
-	if !team.IsActive() {
+func (t *Tool) Execute(ctx context.Context, raw json.RawMessage) (tool.Result, error) {
+	if turn := team.FromTurn(ctx); (turn != nil && turn.Team != t.t) || (turn == nil && !team.IsActive()) {
 		return tool.ErrorResult("sendmessage: agent teams are not active"), nil
 	}
 	var in input
@@ -85,6 +85,15 @@ func (t *Tool) Execute(_ context.Context, raw json.RawMessage) (tool.Result, err
 		return tool.ErrorResult("sendmessage: message is required"), nil
 	}
 
+	if turn := team.FromTurn(ctx); turn != nil && turn.Wake != nil && in.Recipient != team.ReservedLeadName && (in.Kind == "" || in.Kind == "message" || in.Kind == "shutdown-request") {
+		handled, err := turn.Wake(team.Message{From: t.sender, To: in.Recipient, Text: in.Message, Kind: team.MessageKind(in.Kind)})
+		if err != nil {
+			return tool.ErrorResult(err.Error()), nil
+		}
+		if handled {
+			return tool.TextResult(fmt.Sprintf("Message delivered to %s.", in.Recipient)), nil
+		}
+	}
 	switch in.Kind {
 	case "plan-approve":
 		if err := t.t.SendPlanDecision(in.Recipient, team.PlanDecision{Approved: true}); err != nil {

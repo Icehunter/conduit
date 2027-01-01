@@ -18,6 +18,7 @@ type ConduitProjectState struct {
 	DisabledMcpServers         []string
 
 	DisabledMcpServersPresent bool
+	DesktopTools              DesktopTools
 }
 
 func normalizedProjectPath(cwd string) string {
@@ -66,6 +67,11 @@ func LoadConduitProjectState(cwd string) (ConduitProjectState, bool, error) {
 		return ConduitProjectState{}, false, fmt.Errorf("settings: parse conduit project %q: %w", cwd, err)
 	}
 	state := ConduitProjectState{}
+	if data, ok := project["desktopTools"]; ok {
+		if err := json.Unmarshal(data, &state.DesktopTools); err != nil {
+			return ConduitProjectState{}, false, fmt.Errorf("settings: parse desktop tools: %w", err)
+		}
+	}
 	if rawTrusted, ok := project["hasTrustDialogAccepted"]; ok {
 		_ = json.Unmarshal(rawTrusted, &state.HasTrustDialogAccepted)
 	}
@@ -183,6 +189,14 @@ func SetConduitProjectMCPDisabled(cwd, name string, disabled bool) error {
 			return err
 		}
 		project["disabledMcpServers"] = raw
+		return nil
+	})
+}
+
+// ClearConduitProjectTrust removes only the exact folder's Conduit decision.
+func ClearConduitProjectTrust(cwd string) error {
+	return updateConduitProjectRaw(cwd, func(project map[string]json.RawMessage) error {
+		delete(project, "hasTrustDialogAccepted")
 		return nil
 	})
 }

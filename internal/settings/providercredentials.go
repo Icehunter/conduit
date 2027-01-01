@@ -9,6 +9,10 @@ import (
 	"github.com/icehunter/conduit/internal/secure"
 )
 
+// NoAuthCredentialPrefix identifies explicitly anonymous local model endpoints.
+// Keep the name in provider keys without reading an unrelated saved API key.
+const NoAuthCredentialPrefix = "no-auth:"
+
 const providerCredentialService = "provider-credentials"
 
 // ProviderCredentialKey is the secure-storage key for a provider credential.
@@ -52,6 +56,9 @@ func LoadProviderCredential(store secure.Storage, name string) (string, error) {
 	}
 	if name == "" {
 		return "", fmt.Errorf("settings: provider credential name is required")
+	}
+	if strings.HasPrefix(name, NoAuthCredentialPrefix) {
+		return "", nil
 	}
 	raw, err := store.Get(providerCredentialService, ProviderCredentialKey(name))
 	if err != nil {

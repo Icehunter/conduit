@@ -37,6 +37,8 @@ type LoginDisplay interface {
 
 // LoginOptions controls flow variants.
 type LoginOptions struct {
+	// ManualCode optionally accepts a code from the manual redirect page.
+	ManualCode <-chan string
 	// LoginWithClaudeAI selects the Claude.ai (Max/Pro/Team) authorize URL
 	// rather than the Console URL. Set true for subscription users.
 	LoginWithClaudeAI bool
@@ -136,7 +138,7 @@ func (f *LoginFlow) Login(ctx context.Context, opt LoginOptions) (Tokens, error)
 		}
 	}
 
-	code, err := listener.Wait(ctx, state)
+	code, manual, err := listener.waitForCode(ctx, state, opt.ManualCode)
 	if err != nil {
 		return Tokens{}, fmt.Errorf("auth: waiting for authorization: %w", err)
 	}
@@ -146,7 +148,7 @@ func (f *LoginFlow) Login(ctx context.Context, opt LoginOptions) (Tokens, error)
 		State:        state,
 		CodeVerifier: verifier,
 		Port:         port,
-		UseManual:    false,
+		UseManual:    manual,
 	})
 	if err != nil {
 		listener.SendErrorRedirect(f.successURL(opt))

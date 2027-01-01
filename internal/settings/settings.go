@@ -65,14 +65,18 @@ type HookMatcher struct {
 }
 
 // IsProjectLocal reports whether this matcher came from a project-scoped
-// settings file (i.e. <cwd>/.claude/settings.json or settings.local.json).
+// settings file under .claude or .conduit.
 // User-global hooks (~/.claude/settings.json, ~/.conduit/conduit.json) return false.
 func (h HookMatcher) IsProjectLocal(cwd string) bool {
 	if h.SourceFile == "" || cwd == "" {
 		return false
 	}
-	clauDir := filepath.Join(cwd, ".claude") + string(filepath.Separator)
-	return strings.HasPrefix(h.SourceFile, clauDir)
+	for _, dir := range []string{".claude", ".conduit"} {
+		if strings.HasPrefix(h.SourceFile, filepath.Join(cwd, dir)+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
 }
 
 // HooksSettings is the hooks section.
@@ -562,8 +566,7 @@ func tagHookSource(h *HooksSettings, path string) {
 
 // FilterUntrustedHooks returns a copy of h with project-local matchers removed
 // when trusted is false. When trusted is true or h is nil it returns h unchanged.
-// "Project-local" means the hook came from <cwd>/.claude/settings.json or
-// <cwd>/.claude/settings.local.json — not from user-global config.
+// Both project settings directories can contribute hooks.
 func FilterUntrustedHooks(h *HooksSettings, cwd string, trusted bool) *HooksSettings {
 	if trusted || h == nil || cwd == "" {
 		return h

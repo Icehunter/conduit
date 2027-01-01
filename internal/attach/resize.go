@@ -38,11 +38,17 @@ func MaybeResize(img *Image) error {
 		return nil
 	}
 
+	return ResizeDecoded(img, src, len(raw))
+}
+
+// ResizeDecoded applies the same API limits to an already validated image.
+// Callers that reject invalid uploads can decode once and reuse the pixels.
+func ResizeDecoded(img *Image, src image.Image, rawBytes int) error {
 	bounds := src.Bounds()
 	w := bounds.Dx()
 	h := bounds.Dy()
 
-	needResize := w > apiImageMaxWidth || h > apiImageMaxHeight || len(raw) > apiImageTargetRawBytes
+	needResize := w > apiImageMaxWidth || h > apiImageMaxHeight || rawBytes > apiImageTargetRawBytes
 	if !needResize {
 		return nil
 	}

@@ -19,6 +19,12 @@ build:
 	@mkdir -p bin
 	$(GO) build -trimpath $(LDFLAGS) -o $(BIN) ./cmd/conduit
 	install -m 0755 $(BIN) ./conduit
+	@triple=$$(rustc -vV 2>/dev/null | awk '/^host:/{print $$2}'); \
+	  if [ -n "$$triple" ]; then \
+	    install -m 0755 $(BIN) bin/conduit-$$triple; \
+	  else \
+	    echo "make build: rustc not found, skipping tauri sidecar copy" >&2; \
+	  fi
 
 # Install the binary system-wide.
 install: build

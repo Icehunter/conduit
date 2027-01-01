@@ -336,8 +336,7 @@ func (c *Client) openAIChatBody(req *MessageRequest, stream bool) ([]byte, error
 	cfg := c.cfg
 	cfg.ToolCallFormat = c.toolSyntax(req.Model)
 	out := openAIRequestFromMessageRequest(req, stream, c.reasoningPolicy(req.Model), cfg)
-	if effort := reasoningEffort(req.Thinking); effort != "" && !extraBodyDisablesThinking(c.cfg.ExtraBody) &&
-		sendsReasoningEffort(c.cfg.BaseURL, req.Model) && !c.rejectsEffort(req.Model) {
+	if effort := reasoningEffort(req.Thinking); effort != "" && SupportsReasoningEffort(c.cfg.BaseURL, req.Model, c.cfg.ExtraBody) && !c.rejectsEffort(req.Model) {
 		out.ReasoningEffort = effort
 	}
 	return marshalOpenAIRequest(out, c.cfg.ExtraBody)

@@ -11,6 +11,19 @@ import (
 	"github.com/icehunter/conduit/internal/tool"
 )
 
+// RegisterSession binds all task and shell controls to the same isolated stores.
+func RegisterSession(reg *tool.Registry, tasks *Store, jobs *bgjobs.Registry) {
+	reg.Register(&TaskCreateTool{store: tasks})
+	reg.Register(&TaskGetTool{store: tasks})
+	reg.Register(&TaskListTool{store: tasks})
+	reg.Register(&TaskUpdateTool{store: tasks})
+	reg.Register(&TaskOutputTool{store: tasks})
+	reg.Register(&TaskStopTool{store: tasks, jobs: jobs})
+	for _, name := range []string{"KillShell", "KillBash"} {
+		reg.Register(&LegacyStopTool{TaskStopTool: &TaskStopTool{store: tasks, jobs: jobs, legacy: true}, name: name})
+	}
+}
+
 // ── TaskCreate ────────────────────────────────────────────────────────────────
 
 type TaskCreateTool struct{ store *Store }

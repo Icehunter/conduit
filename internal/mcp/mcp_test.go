@@ -328,7 +328,7 @@ func TestManagerAllToolsUsesMCPQualifiedNames(t *testing.T) {
 
 func TestMergedStdioEnvKeepsParentEnvironment(t *testing.T) {
 	t.Setenv("CONDUIT_MCP_PARENT_ENV_TEST", "parent")
-	env := mergedStdioEnv(map[string]string{"QWEN_MODEL": "qwen3-coder"})
+	env := mergedStdioEnv(os.Environ(), map[string]string{"QWEN_MODEL": "qwen3-coder"})
 	joined := "\x00" + strings.Join(env, "\x00") + "\x00"
 	if !strings.Contains(joined, "\x00CONDUIT_MCP_PARENT_ENV_TEST=parent\x00") {
 		t.Fatal("merged env dropped parent environment")

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -622,6 +623,56 @@ return { a, b, nested, missing }`
 	}
 }
 
+func TestParallelChildWorkflowOccurrences(t *testing.T) {
+	// Child VMs share one engine. Every call must get a distinct slot even
+	// when all children submit the same prompt at the same time.
+	const child = "export const meta = { name: 'child', description: 'c' }\nreturn await agent('same')"
+	const body = `return await parallel(Array.from({length: 8}, () => () => workflow('child')))`
+	for _, tc := range []struct {
+		name    string
+		journal bool
+	}{
+		{"without journal", false},
+		{"with journal", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host := &fakeHost{workflows: map[string]string{"child": child}}
+			opts := Options{Host: host}
+			if tc.journal {
+				j, err := OpenJournal(t.TempDir(), "parallel")
+				if err != nil {
+					t.Fatal(err)
+				}
+				opts.Journal = j
+			}
+			out, _, err := run(t, body, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(host.prompts()) != 8 || strings.Count(string(out), `"ok:same"`) != 8 {
+				t.Fatalf("parallel child results = %s", out)
+			}
+			if !tc.journal {
+				return
+			}
+			entries, err := ReadJournal(opts.Journal.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var seen []int
+			for _, entry := range entries {
+				if entry.Type == "result" {
+					seen = append(seen, entry.Occ)
+				}
+			}
+			slices.Sort(seen)
+			if !slices.Equal(seen, []int{0, 1, 2, 3, 4, 5, 6, 7}) {
+				t.Errorf("occurrences = %v, want one of each from 0 to 7", seen)
+			}
+		})
+	}
+}
+
 func TestJournalReplay(t *testing.T) {
 	dir := t.TempDir()
 	host := &fakeHost{fn: func(_ context.Context, req AgentRequest) AgentResult {
@@ -629,7 +680,7 @@ func TestJournalReplay(t *testing.T) {
 	}}
 	body := `const a = await agent('same', { schema: { type: 'object', properties: {} } })
 const b = await agent('same', { schema: { type: 'object', properties: {} } })
-const c = await agent('other')
+const c = await agent('other').then(value => value.p)
 log('done')
 return [a, b, c]`
 

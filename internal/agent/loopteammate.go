@@ -121,6 +121,15 @@ func (l *Loop) buildChildLoop(spec SubAgentSpec) (child *Loop, model string) {
 	}
 
 	child = &Loop{client: childClient, reg: childReg, cfg: childCfg, child: true, parentPromptID: l.currentPromptID(), parentServingPromptIdx: l.currentPromptIndex()}
+	if spec.ScopeTools != nil {
+		child.reg = spec.ScopeTools(child.reg)
+	}
+	if spec.Effort != "" {
+		child.SetEffort(spec.Effort)
+		if child.cfg.ThinkingBudget >= child.cfg.MaxTokens && child.cfg.ThinkingBudget > 0 {
+			child.cfg.MaxTokens = child.cfg.ThinkingBudget + 1024
+		}
+	}
 	return child, model
 }
 
@@ -286,8 +295,15 @@ func (l *Loop) SpawnTeammate(ctx context.Context, name, prompt string, spec SubA
 		store = tasktool.GlobalStore()
 	}
 
+	turn := team.FromTurn(ctx)
+	if turn != nil {
+		turn.Workers.Add(2)
+	}
 	// Monitor ShutdownReply: react to lead-initiated graceful shutdown requests.
 	go func() {
+		if turn != nil {
+			defer turn.Workers.Done()
+		}
 		for {
 			select {
 			case approved, ok := <-member.ShutdownReply:
@@ -295,6 +311,12 @@ func (l *Loop) SpawnTeammate(ctx context.Context, name, prompt string, spec SubA
 					return
 				}
 				if approved {
+					if turn != nil && turn.Checkpoint != nil {
+						if err := turn.Checkpoint(name, "", true); err != nil {
+							_ = tm.Send(team.Message{From: name, To: team.ReservedLeadName, Kind: team.KindMessage, Text: err.Error()})
+							continue
+						}
+					}
 					// Notify lead then cancel the teammate context.
 					_ = tm.Send(team.Message{
 						From: name,
@@ -321,12 +343,27 @@ func (l *Loop) SpawnTeammate(ctx context.Context, name, prompt string, spec SubA
 	}
 
 	go func() {
+		if turn != nil {
+			defer turn.Workers.Done()
+		}
+		defer cancel()
 		defer child.reg.ReleaseScope(childID) // close the REPL kernels this teammate started
 		baseHandler := subAgentEventHandler(childID)
 		onEvent := spec.OnEvent
 		currentMsgs := initialMsgs
 		var lastHistory []api.Message
 		var lastErr error
+		if track := child.cfg.TrackChild; track != nil {
+			observe, finish := track(childID, name, spec.Model, cancel)
+			defer func() { finish(lastErr) }()
+			original := onEvent
+			onEvent = func(ev LoopEvent) {
+				observe(ev)
+				if original != nil {
+					original(ev)
+				}
+			}
+		}
 
 	runLoop:
 		for {
@@ -348,6 +385,12 @@ func (l *Loop) SpawnTeammate(ctx context.Context, name, prompt string, spec SubA
 				break
 			}
 
+			if turn != nil && turn.Checkpoint != nil {
+				if err := turn.Checkpoint(name, extractLastAssistantText(history), false); err != nil {
+					lastErr = err
+					break
+				}
+			}
 			// Self-claim: pick up next unblocked task assigned to (or open for) this teammate.
 			if task := store.NextClaimable(name); task != nil {
 				if claimErr := store.Claim(task.ID, name); claimErr == nil {

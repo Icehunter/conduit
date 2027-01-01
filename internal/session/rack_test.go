@@ -120,3 +120,18 @@ func TestRackStorageOptIn(t *testing.T) {
 		}
 	}
 }
+
+func TestRackEndpoint(t *testing.T) {
+	for _, tc := range []struct{ origin, want string }{
+		{"", legacyEndpoint},
+		{"https://example.org:443/", "https://example.org:443/v1/conduit"},
+		{"http://example.org", ""}, {"https://name@example.org", ""},
+		{"https://example.org/file", ""}, {"https://example.org/?q=1", ""},
+		{"https://example.org/#test", ""}, {"https://", ""},
+	} {
+		got, err := rackEndpoint(tc.origin)
+		if got != tc.want || (err != nil) != (tc.want == "") {
+			t.Errorf("origin %q returned %q, %v", tc.origin, got, err)
+		}
+	}
+}

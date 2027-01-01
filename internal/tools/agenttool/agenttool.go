@@ -190,7 +190,7 @@ func (t *Tool) Execute(ctx context.Context, raw json.RawMessage) (tool.Result, e
 	}
 
 	// Agent teams: async spawn when active and wired.
-	if team.IsActive() && t.spawnTeammate != nil {
+	if (team.IsActive() || (team.FromTurn(ctx) != nil && len(in.OutputSchema) == 0)) && t.spawnTeammate != nil {
 		if in.Isolation == "worktree" {
 			return tool.ErrorResult("agenttool: isolation is not supported for teammates; re-issue without isolation"), nil
 		}

@@ -1,0 +1,7 @@
+allowBuilds:
+  '@heroui-pro/react': true
+  '@zowe/secrets-for-zowe-sdk': true
+minimumReleaseAgeExclude:
+  - marked@18.4.5
+overrides:
+  tar@<=8.2.0: ^8.2.1

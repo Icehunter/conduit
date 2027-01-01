@@ -33,6 +33,7 @@ type Style struct {
 	KeepCodingInstructions bool
 }
 
+// An empty cwd excludes project styles.
 // LoadAll returns all available output styles. Priority (lowest → highest):
 // built-in, user dir, project dir. Same name in a higher tier overrides.
 //
@@ -47,7 +48,10 @@ func LoadAll(cwd string) ([]Style, error) {
 	if len(userStyles) == 0 {
 		userStyles, _ = loadDir(legacyUserDir)
 	}
-	projStyles, _ := loadDir(projDir)
+	var projStyles []Style
+	if cwd != "" {
+		projStyles, _ = loadDir(projDir)
+	}
 
 	byName := make(map[string]Style)
 	for _, s := range builtinStyles() {

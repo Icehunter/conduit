@@ -22,7 +22,23 @@ import (
 )
 
 var rackToken string
-var endpoint = "http://127.0.0.1:17480/v1/conduit"
+
+const legacyEndpoint = "http://127.0.0.1:17480/v1/conduit"
+
+var endpoint = legacyEndpoint
+
+func rackEndpoint(origin string) (string, error) {
+	if origin == "" {
+		return legacyEndpoint, nil
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", fmt.Errorf("sessionStorageURL must be an HTTPS origin")
+	}
+	return "https://" + u.Host + "/v1/conduit", nil
+}
+
 var client = &http.Client{Timeout: 3 * time.Minute, Transport: &http.Transport{ResponseHeaderTimeout: 12 * time.Second}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // ConfigureRack is called once before starting any command. A configured but
@@ -40,6 +56,10 @@ func ConfigureRack() error {
 	default:
 		return fmt.Errorf("sessionStorage must be local or postgresql")
 	}
+	target, err := rackEndpoint(cfg.SessionStorageURL)
+	if err != nil {
+		return err
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -49,6 +69,7 @@ func ConfigureRack() error {
 	if err != nil {
 		return fmt.Errorf("rack configuration: %w", err)
 	}
+	endpoint = target
 	rackToken = strings.TrimSpace(string(b))
 	if rackToken == "" {
 		return fmt.Errorf("empty rack token")
@@ -185,6 +206,21 @@ func streamRack(path, view string, consume func(io.Reader) error) error {
 	}
 	return nil
 }
+
+// StreamTranscript supplies the original session records, including message IDs,
+// without loading an entire rack transcript into memory.
+func StreamTranscript(path string, consume func(io.Reader) error) error {
+	if Remote() {
+		return streamRack(path, "raw", consume)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return consume(f)
+}
+
 func readRaw(path string) ([]byte, error) {
 	if !Remote() {
 		return os.ReadFile(path)

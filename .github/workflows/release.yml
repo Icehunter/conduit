@@ -13,22 +13,45 @@ jobs:
     name: Release
     runs-on: macos-latest # macOS so codesign is available for ad-hoc signing
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
 
-      - name: Install syft (SBOMs)
+      - name: Install verified Syft for SBOMs
+        shell: bash
         run: |
-          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+          set -euo pipefail
+          version=1.58.0
+          case "$RUNNER_ARCH" in
+            ARM64)
+              arch=arm64
+              digest=24818be31c9473ad791e80802412e0942da8a2747facb53432b0c3053a699053
+              ;;
+            X64)
+              arch=amd64
+              digest=2c9a9b71cc4437e3cf32a4f1ff05867cb4afc8a8f7fa93ee1dc4dcd6de632cc4
+              ;;
+            *) echo "Unsupported runner architecture $RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          archive="syft_${version}_darwin_${arch}.tar.gz"
+          work=$(mktemp -d "$RUNNER_TEMP/syft.XXXXXXXX")
+          cd "$work"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            "https://github.com/anchore/syft/releases/download/v$version/$archive" -o "$archive"
+          echo "$digest  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" syft
+          ./syft version
+          echo "$PWD" >> "$GITHUB_PATH"
 
-      - uses: goreleaser/goreleaser-action@v7
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          version: "~> v2"
+          version: v2.20.7
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

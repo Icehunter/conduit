@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -104,25 +105,37 @@ func (l *CallbackListener) Register(expectedState string) error {
 // Wait must be called at most once per CallbackListener; a second call
 // returns errAlreadyWaited immediately rather than blocking forever.
 func (l *CallbackListener) Wait(ctx context.Context, expectedState string) (string, error) {
+	code, _, err := l.waitForCode(ctx, expectedState, nil)
+	return code, err
+}
+
+func (l *CallbackListener) waitForCode(ctx context.Context, expectedState string, manual <-chan string) (string, bool, error) {
 	if err := l.Register(expectedState); err != nil {
-		return "", err
+		return "", false, err
 	}
 
 	l.mu.Lock()
 	if l.waited {
 		l.mu.Unlock()
-		return "", errAlreadyWaited
+		return "", false, errAlreadyWaited
 	}
 	l.waited = true
 	l.mu.Unlock()
 
 	select {
 	case code := <-l.resolveCh:
-		return code, nil
+		return code, false, nil
+	case code := <-manual:
+		// The manual page can return either a bare code or code#state.
+		code, state, hasState := strings.Cut(code, "#")
+		if hasState && state != expectedState {
+			return "", false, errors.New("auth: sign-in state mismatch")
+		}
+		return code, true, nil
 	case err := <-l.rejectCh:
-		return "", err
+		return "", false, err
 	case <-ctx.Done():
-		return "", fmt.Errorf("auth: callback wait cancelled: %w", ctx.Err())
+		return "", false, fmt.Errorf("auth: callback wait cancelled: %w", ctx.Err())
 	}
 }
 

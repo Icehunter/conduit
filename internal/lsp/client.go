@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,9 +40,15 @@ func NewClient(ctx context.Context, cmd string, args ...string) (*Client, error)
 // newClientWithEnv is like NewClient but also sets additional environment
 // variables on the subprocess (each entry is "KEY=VALUE").
 func newClientWithEnv(ctx context.Context, cmd string, args []string, env []string) (*Client, error) {
+	return newWorkspaceClient(ctx, ctx, "", cmd, args, env)
+}
+
+// Keep the process alive for the turn even when the startup budget expires.
+func newWorkspaceClient(ctx, initCtx context.Context, dir, cmd string, args, env []string) (*Client, error) {
 	c := exec.CommandContext(ctx, cmd, args...)
+	c.Dir = dir
 	if len(env) > 0 {
-		c.Env = append(os.Environ(), env...)
+		c.Env = append(c.Environ(), env...)
 	}
 	// A child of the server can keep stderr open after it exits.
 	c.WaitDelay = time.Second
@@ -65,7 +73,7 @@ func newClientWithEnv(ctx context.Context, cmd string, args []string, env []stri
 	}
 	go cl.readLoop(stdout)
 
-	if err := cl.initialize(ctx); err != nil {
+	if err := cl.initialize(initCtx); err != nil {
 		_ = c.Process.Kill()
 		_ = c.Wait() // stderr is complete once this returns
 		return nil, cl.withLog(err)
@@ -127,7 +135,14 @@ func NewClientFromPipes(ctx context.Context, stdin io.WriteCloser, stdout io.Rea
 // initialize sends the LSP initialize/initialized handshake.
 func (c *Client) initialize(ctx context.Context) error {
 	cwd, _ := os.Getwd()
-	rootURI := "file://" + cwd
+	if c.cmd != nil && c.cmd.Dir != "" {
+		cwd = c.cmd.Dir
+	}
+	path := filepath.ToSlash(cwd)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	rootURI := (&url.URL{Scheme: "file", Path: path}).String()
 
 	initParams := InitializeParams{
 		ProcessID: pid(),

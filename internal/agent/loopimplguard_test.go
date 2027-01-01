@@ -62,14 +62,14 @@ func TestLoop_ImplGuard(t *testing.T) {
 		active     bool
 		wantDenied bool
 	}{
-		{"write untouched file denied", "Write", `{"file_path":"` + other + `"}`, permissions.ModeDefault, true, true},
-		{"write touched file allowed", "Write", `{"file_path":"` + touched + `"}`, permissions.ModeAcceptEdits, true, false},
+		{"write untouched file denied", "Write", `{"file_path":` + asJSON(t, other) + `}`, permissions.ModeDefault, true, true},
+		{"write touched file allowed", "Write", `{"file_path":` + asJSON(t, touched) + `}`, permissions.ModeAcceptEdits, true, false},
 		{"relative path resolves against cwd", "Edit", `{"file_path":"touched.go"}`, permissions.ModeAcceptEdits, true, false},
 		{"relative untouched denied", "Edit", `{"file_path":"other.go"}`, permissions.ModeAcceptEdits, true, true},
-		{"bypass mode still denied", "Write", `{"file_path":"` + other + `"}`, permissions.ModeBypassPermissions, true, true},
+		{"bypass mode still denied", "Write", `{"file_path":` + asJSON(t, other) + `}`, permissions.ModeBypassPermissions, true, true},
 		{"missing path denied", "Write", `{}`, permissions.ModeBypassPermissions, true, true},
-		{"notebook untouched denied", "NotebookEdit", `{"notebook_path":"` + other + `"}`, permissions.ModeBypassPermissions, true, true},
-		{"inactive guard has no effect", "Write", `{"file_path":"` + other + `"}`, permissions.ModeBypassPermissions, false, false},
+		{"notebook untouched denied", "NotebookEdit", `{"notebook_path":` + asJSON(t, other) + `}`, permissions.ModeBypassPermissions, true, true},
+		{"inactive guard has no effect", "Write", `{"file_path":` + asJSON(t, other) + `}`, permissions.ModeBypassPermissions, false, false},
 		{"bash redirect reaches the gate", "Bash", `{"command":"echo x > f"}`, permissions.ModeBypassPermissions, true, false},
 		{"bash git commit reaches the gate", "Bash", `{"command":"git commit -m x"}`, permissions.ModeBypassPermissions, true, false},
 		{"bash heredoc reaches the gate", "Bash", `{"command":"cat > f <<EOF\nx\nEOF"}`, permissions.ModeBypassPermissions, true, false},
@@ -102,7 +102,7 @@ func TestLoop_ImplGuardRecordAfterDenial(t *testing.T) {
 	p := filepath.Join(dir, "late.go")
 	g := guardOn(true)
 	cfg := LoopConfig{Gate: permissions.New(dir, nil, permissions.ModeBypassPermissions, nil, nil, nil), Cwd: dir, ImplGuard: g}
-	input := `{"file_path":"` + p + `"}`
+	input := `{"file_path":` + asJSON(t, p) + `}`
 	if denied, _, _ := runGuarded(t, "Write", input, cfg); !denied {
 		t.Fatal("write before Record should be denied")
 	}
@@ -127,7 +127,7 @@ func TestLoop_ImplGuardBindsSubAgents(t *testing.T) {
 			ct := &execCountTool{fakeTool: fakeTool{name: "Write", result: "ran"}}
 			reg := tool.NewRegistry()
 			reg.Register(ct)
-			input := `{"file_path":"` + filepath.Join(dir, "x.go") + `"}`
+			input := `{"file_path":` + asJSON(t, filepath.Join(dir, "x.go")) + `}`
 			lp, srv := newTestLoopWithConfig(t, []string{singleToolUseSSEWithInput("Write", "toolu_s", input), textOnlySSE("done")}, reg, LoopConfig{
 				Gate:      permissions.New(dir, nil, permissions.ModeDefault, nil, nil, nil),
 				Cwd:       dir,
@@ -241,7 +241,7 @@ func TestLoop_ImplGuardFallbackNoticeInResult(t *testing.T) {
 		return implguard.Status{Label: "mcp.local-coder", Unreachable: true}
 	})
 	cfg := LoopConfig{Gate: permissions.New(dir, nil, permissions.ModeBypassPermissions, nil, nil, nil), Cwd: dir, ImplGuard: g}
-	input := `{"file_path":"` + filepath.Join(dir, "x.go") + `"}`
+	input := `{"file_path":` + asJSON(t, filepath.Join(dir, "x.go")) + `}`
 	_, first, runs := runGuarded(t, "Write", input, cfg)
 	if runs != 1 || !strings.Contains(first, implguard.FallbackNotice) {
 		t.Fatalf("first edit: runs = %d, result %q; want it to run with the fallback notice", runs, first)

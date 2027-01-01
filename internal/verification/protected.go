@@ -33,7 +33,7 @@ func validateProtectedPaths(patterns []string) error {
 // IsProtectedPath rejects a proposed write before mutation, including a file
 // that does not yet exist. Invalid relative paths fail closed.
 func (r *Runner) IsProtectedPath(relative string) bool {
-	if relative == "" || filepath.IsAbs(relative) || strings.Contains(relative, `\`) {
+	if !filepath.IsLocal(relative) || strings.Contains(relative, `\`) {
 		return true
 	}
 	relative = path.Clean(relative)

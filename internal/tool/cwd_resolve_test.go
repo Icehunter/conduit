@@ -2,19 +2,22 @@ package tool
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 )
 
 func TestResolvePath_Cleans(t *testing.T) {
-	ctx := WithCwd(context.Background(), "/work/repo")
+	root := t.TempDir()
+	cwd := filepath.Join(root, "work", "repo")
+	ctx := WithCwd(context.Background(), cwd)
 	tests := []struct{ in, want string }{
 		{"", ""},
-		{"src/x.go", "/work/repo/src/x.go"},
-		{"g/../x", "/work/repo/x"},
-		{"/abs/g/../x", "/abs/x"},
+		{"src/x.go", filepath.Join(cwd, "src/x.go")},
+		{"g/../x", filepath.Join(cwd, "x")},
+		{filepath.Join(root, "abs") + "/g/../x", filepath.Join(root, "abs", "x")},
 		{"http://host/x", "http://host/x"},
 		{"issue:/x/y/2", "issue:/x/y/2"},
-		{"./a//b", "/work/repo/a/b"},
+		{"./a//b", filepath.Join(cwd, "a/b")},
 	}
 	for _, tc := range tests {
 		if got := ResolvePath(ctx, tc.in); got != tc.want {

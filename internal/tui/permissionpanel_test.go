@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"path/filepath"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -173,7 +174,11 @@ func TestPermissionChoicesFor(t *testing.T) {
 }
 
 func TestNewPermissionPromptMarksProtectedWrites(t *testing.T) {
-	cwd := t.TempDir()
+	// A Windows temp path can itself contain a protected DOS short name.
+	cwd, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	gate := permissions.New(cwd, nil, permissions.ModeDefault, nil, nil, nil)
 	m := idleModel()
 	m.cfg.Gate = gate

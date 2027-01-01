@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,6 +22,16 @@ import (
 	"github.com/icehunter/conduit/internal/secure"
 	"github.com/icehunter/conduit/internal/settings"
 )
+
+const codingCheckCommand = "git diff --no-index expected.txt answer.txt"
+
+func codingFixtureAllow() []string {
+	tool := "Bash"
+	if runtime.GOOS == "windows" {
+		tool = "Shell"
+	}
+	return []string{"Read", "Edit", tool + "(" + codingCheckCommand + ")"}
+}
 
 func codingFixture(t *testing.T, denyRead bool) (*CodingRuntime, *atomic.Int32, string) {
 	t.Helper()
@@ -74,12 +85,12 @@ func codingFixture(t *testing.T, denyRead bool) (*CodingRuntime, *atomic.Int32, 
 	cloud.Model = "reviewer"
 	cloud.EndpointID = "cloud"
 	merged := &settings.Merged{Providers: map[string]settings.ActiveProviderSettings{"local": local, "cloud": cloud}, Roles: map[string]string{"implement": "local", "review": "cloud"}}
-	policies := settings.CodingPolicies{DefinitionOfDone: &settings.DefinitionOfDoneSettings{Enabled: true, MaxRepairAttempts: 1, RequireReview: true, Checks: []settings.VerificationCheck{{ID: "answer", Command: "git diff --no-index expected.txt answer.txt"}}, ProtectedPaths: []string{"expected.txt"}}, Episodes: &settings.EpisodeSettings{Enabled: true, IncludeContent: true, AllowedPaths: []string{"*.txt"}}}
+	policies := settings.CodingPolicies{DefinitionOfDone: &settings.DefinitionOfDoneSettings{Enabled: true, MaxRepairAttempts: 1, RequireReview: true, Checks: []settings.VerificationCheck{{ID: "answer", Command: codingCheckCommand}}, ProtectedPaths: []string{"expected.txt"}}, Episodes: &settings.EpisodeSettings{Enabled: true, IncludeContent: true, AllowedPaths: []string{"*.txt"}}}
 	var deny []string
 	if denyRead {
 		deny = []string{"Read"}
 	}
-	gate := permissions.New(root, nil, permissions.ModeDefault, []string{"Read", "Edit", "Bash"}, deny, nil)
+	gate := permissions.New(root, nil, permissions.ModeDefault, codingFixtureAllow(), deny, nil)
 	rt, err := NewCodingRuntime(CodingOptions{Root: root, SessionID: "fixture", Settings: merged, Policies: &policies, Gate: gate, Secure: store, StateDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -156,8 +167,8 @@ func TestCompletionGateSkipsReviewWithoutDistinctReviewer(t *testing.T) {
 	}
 	p := settings.ActiveProviderSettings{Kind: settings.ProviderKindOpenAICompatible, Credential: "fixture", Model: "qwen", BaseURL: "http://localhost", EndpointID: "main"}
 	merged := &settings.Merged{Providers: map[string]settings.ActiveProviderSettings{"main": p}, Roles: map[string]string{settings.RoleMain: "main"}}
-	policies := settings.CodingPolicies{DefinitionOfDone: &settings.DefinitionOfDoneSettings{Enabled: true, MaxRepairAttempts: 1, RequireReview: true, Checks: []settings.VerificationCheck{{ID: "answer", Command: "git diff --no-index expected.txt answer.txt"}}, ProtectedPaths: []string{"expected.txt"}}}
-	gate := permissions.New(root, nil, permissions.ModeDefault, []string{"Read", "Edit", "Bash"}, nil, nil)
+	policies := settings.CodingPolicies{DefinitionOfDone: &settings.DefinitionOfDoneSettings{Enabled: true, MaxRepairAttempts: 1, RequireReview: true, Checks: []settings.VerificationCheck{{ID: "answer", Command: codingCheckCommand}}, ProtectedPaths: []string{"expected.txt"}}}
+	gate := permissions.New(root, nil, permissions.ModeDefault, codingFixtureAllow(), nil, nil)
 	rt, err := NewCodingRuntime(CodingOptions{Root: root, SessionID: "fixture", Model: "qwen", Settings: merged, Policies: &policies, Gate: gate, Secure: store, StateDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -218,8 +229,8 @@ func TestCompletionGateSkipsReviewWhenReviewerMatchesImplementer(t *testing.T) {
 	cloud := settings.ActiveProviderSettings{Kind: settings.ProviderKindOpenAICompatible, Credential: "fixture", Model: "cloud-model", BaseURL: "http://localhost", EndpointID: "cloud"}
 	local := settings.ActiveProviderSettings{Kind: settings.ProviderKindOpenAICompatible, Credential: "fixture", Model: "qwen", BaseURL: "http://localhost", EndpointID: "local"}
 	merged := &settings.Merged{Providers: map[string]settings.ActiveProviderSettings{"cloud": cloud, "local": local}, Roles: map[string]string{settings.RoleMain: "cloud", settings.RoleImplement: "local", settings.RoleReview: "local"}}
-	policies := settings.CodingPolicies{DefinitionOfDone: &settings.DefinitionOfDoneSettings{Enabled: true, MaxRepairAttempts: 1, RequireReview: true, Checks: []settings.VerificationCheck{{ID: "answer", Command: "git diff --no-index expected.txt answer.txt"}}, ProtectedPaths: []string{"expected.txt"}}}
-	gate := permissions.New(root, nil, permissions.ModeDefault, []string{"Read", "Edit", "Bash"}, nil, nil)
+	policies := settings.CodingPolicies{DefinitionOfDone: &settings.DefinitionOfDoneSettings{Enabled: true, MaxRepairAttempts: 1, RequireReview: true, Checks: []settings.VerificationCheck{{ID: "answer", Command: codingCheckCommand}}, ProtectedPaths: []string{"expected.txt"}}}
+	gate := permissions.New(root, nil, permissions.ModeDefault, codingFixtureAllow(), nil, nil)
 	rt, err := NewCodingRuntime(CodingOptions{Root: root, SessionID: "fixture", Model: "cloud-model", Settings: merged, Policies: &policies, Gate: gate, Secure: store, StateDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)

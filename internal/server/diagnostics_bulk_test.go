@@ -10,7 +10,7 @@ import (
 
 func TestDesktopBulkRules(t *testing.T) {
 	_, ts := newTestServer(t, Options{})
-	writeConduitConfig(t, `{"permissions":{"allow":["Read"],"deny":["Bash","Bash(secret)","Write","Bash"],"ask":["Read","Read(pattern)"],"keep":true},"other":true}`)
+	writeConduitConfig(t, `{"permissions":{"allow":["Read"],"deny":["Edit","Edit(secret)","Write","Edit"],"ask":["Read","Read(pattern)"],"keep":true},"other":true}`)
 	read := func() (settings.Permissions, string) {
 		t.Helper()
 		p, v, err := settings.UserPermissionRules()
@@ -20,7 +20,7 @@ func TestDesktopBulkRules(t *testing.T) {
 		return p, v
 	}
 	_, original := read()
-	pair := []string{"Bash", "Read"}
+	pair := []string{"Edit", "Read"}
 	for _, tc := range []struct {
 		name    string
 		tools   []string
@@ -30,8 +30,8 @@ func TestDesktopBulkRules(t *testing.T) {
 	}{
 		{"empty", []string{}, "ask", true, 400},
 		{"duplicate", []string{"Read", "Read"}, "deny", true, 400},
-		{"bad last tool", []string{"Bash", "Read(*)"}, "remove", true, 400},
-		{"question", []string{"Bash", "AskUserQuestion"}, "deny", true, 400},
+		{"bad last tool", []string{"Edit", "Read(*)"}, "remove", true, 400},
+		{"question", []string{"Edit", "AskUserQuestion"}, "deny", true, 400},
 		{"no allows", pair, "allow", true, 400},
 		{"no consent", pair, "remove", false, 400},
 		{"ask", pair, "ask", true, 204},
@@ -57,7 +57,7 @@ func TestDesktopBulkRules(t *testing.T) {
 				return
 			}
 			wantAsk := []string{"Read(pattern)"}
-			wantDeny := []string{"Bash(secret)", "Write"}
+			wantDeny := []string{"Edit(secret)", "Write"}
 			switch tc.kind {
 			case "ask":
 				wantAsk = append(wantAsk, pair...)

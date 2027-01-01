@@ -323,7 +323,7 @@ func normalizeTargets(root string, targets []string) ([]string, error) {
 			p = rel
 		}
 		p = filepath.ToSlash(filepath.Clean(p))
-		if p == "." {
+		if !filepath.IsLocal(p) || p == "." {
 			return nil, fmt.Errorf("target %q is not a file path", raw)
 		}
 		if !seen[p] {

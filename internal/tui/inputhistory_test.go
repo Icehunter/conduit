@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -33,7 +34,10 @@ func TestInputHistoryRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o600 != 0o600 {
+		t.Errorf("expected a readable, writable history file, got %v", info.Mode())
+	}
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o600 {
 		t.Errorf("history file mode = %o, want 600", perm)
 	}
 }

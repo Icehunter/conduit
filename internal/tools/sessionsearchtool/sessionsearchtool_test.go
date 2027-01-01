@@ -14,9 +14,25 @@ import (
 	"github.com/icehunter/conduit/internal/sessionsearch"
 )
 
+// The tool holds an open SQLite connection across calls. Release it before
+// TempDir cleanup, especially on Windows where open handles prevent removal.
+func newSearchTool(t *testing.T, opts ...Option) *Tool {
+	t.Helper()
+	tl := New(opts...)
+	t.Cleanup(func() {
+		if tl.db != nil {
+			if err := tl.db.Close(); err != nil {
+				t.Errorf("close session search database: %v", err)
+			}
+		}
+	})
+	return tl
+}
+
 func TestExecute_ReindexesAtMostEvery30s(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
 	t.Setenv("CONDUIT_CONFIG_DIR", dir+"/.conduit")
 	if err := os.MkdirAll(dir+"/.conduit", 0o700); err != nil {
 		t.Fatal(err)
@@ -24,7 +40,7 @@ func TestExecute_ReindexesAtMostEvery30s(t *testing.T) {
 
 	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	calls := 0
-	tl := New()
+	tl := newSearchTool(t)
 	tl.now = func() time.Time { return clock }
 	tl.indexAll = func(*sessionsearch.DB, string) error { calls++; return nil }
 
@@ -149,6 +165,7 @@ func TestFilter_ExcludeCap(t *testing.T) {
 func TestExecute_FiltersEndToEnd(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	conduit := filepath.Join(home, ".conduit")
 	t.Setenv("CONDUIT_CONFIG_DIR", conduit)
 	proj := filepath.Join(conduit, "projects", "p")
@@ -170,7 +187,7 @@ func TestExecute_FiltersEndToEnd(t *testing.T) {
 	write("new-one", time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
 	write("live-one", time.Date(2026, 6, 2, 0, 0, 0, 0, time.UTC))
 
-	tl := New(WithCurrentSession(func() string { return "live-one" }))
+	tl := newSearchTool(t, WithCurrentSession(func() string { return "live-one" }))
 	tl.now = func() time.Time { return time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC) }
 
 	tests := []struct {

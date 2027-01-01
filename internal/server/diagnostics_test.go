@@ -83,7 +83,7 @@ func TestPlanQuotaRequiresSubscription(t *testing.T) {
 
 func TestDesktopRuleChanges(t *testing.T) {
 	srv, ts := newTestServer(t, Options{})
-	writeConduitConfig(t, `{"permissions":{"allow":["Bash(SECRET)"],"keep":true},"future":123}`)
+	writeConduitConfig(t, `{"permissions":{"allow":["Edit(SECRET)"],"keep":true},"future":123}`)
 	dir := filepath.Join(srv.cwd, ".conduit")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -107,12 +107,12 @@ func TestDesktopRuleChanges(t *testing.T) {
 		confirm, remove  bool
 		want             int
 	}{
-		{"no consent", "Bash", "deny", false, false, 400},
-		{"no allows", "Bash", "allow", true, false, 400},
-		{"invalid tool", "Bash(*)", "deny", true, false, 400},
+		{"no consent", "Edit", "deny", false, false, 400},
+		{"no allows", "Edit", "allow", true, false, 400},
+		{"invalid tool", "Edit(*)", "deny", true, false, 400},
 		{"immutable project rule", "Write", "deny", true, true, 409},
 		{"question", "AskUserQuestion", "ask", true, false, 400},
-		{"add restriction", "Bash", "deny", true, false, 204},
+		{"add restriction", "Edit", "deny", true, false, 204},
 		{"stale revision", "Read", "ask", true, false, 409},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -126,13 +126,13 @@ func TestDesktopRuleChanges(t *testing.T) {
 	if len(updated.Rules) != 3 || updated.RuleRevision == v.RuleRevision || !updated.Rules[0].Removable || updated.Rules[1].Removable {
 		t.Fatal(updated.Rules)
 	}
-	code, body := postJSON(t, ts, http.MethodPost, "/api/diagnostics/rule", map[string]any{"tool": "Bash", "kind": "deny", "revision": updated.RuleRevision, "confirmed": true, "remove": true}, "", nil)
+	code, body := postJSON(t, ts, http.MethodPost, "/api/diagnostics/rule", map[string]any{"tool": "Edit", "kind": "deny", "revision": updated.RuleRevision, "confirmed": true, "remove": true}, "", nil)
 	if code != 204 || len(load().Rules) != 2 {
 		t.Fatalf("remove %d %s", code, body)
 	}
 	stored := readConduitConfig(t)
 	permissions := stored["permissions"].(map[string]any)
-	if permissions["keep"] != true || stored["future"] != float64(123) || permissions["allow"].([]any)[0] != "Bash(SECRET)" {
+	if permissions["keep"] != true || stored["future"] != float64(123) || permissions["allow"].([]any)[0] != "Edit(SECRET)" {
 		t.Fatal("unrelated fields lost")
 	}
 }

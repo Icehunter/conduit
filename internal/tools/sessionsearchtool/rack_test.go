@@ -14,6 +14,7 @@ import (
 func TestRemoteSearchDoesNotOpenSQLite(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("CONDUIT_CONFIG_DIR", home)
 	dir := filepath.Join(home, ".config", "conduit-rack")
 	if err := os.MkdirAll(dir, 0700); err != nil {

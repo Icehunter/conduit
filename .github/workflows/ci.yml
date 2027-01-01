@@ -34,6 +34,14 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install ripgrep -y
       - run: go vet ./...
+      # The Windows default TEMP includes RUNNER~1. The protection gate
+      # deliberately prompts for DOS short names, even in test fixtures.
+      - name: Use long paths for Windows test workspaces
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - run: go test -race -count=1 ./...
 
   lint:

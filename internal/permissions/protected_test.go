@@ -9,6 +9,13 @@ import (
 )
 
 func TestGate_Check_ProtectedWritePaths(t *testing.T) {
+	// Use native absolute paths and avoid short names in Windows Temp.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := filepath.Join(root, "work", "repo")
+	home := filepath.Join(root, "home", "u")
 	tests := []struct {
 		name  string
 		mode  Mode
@@ -22,15 +29,15 @@ func TestGate_Check_ProtectedWritePaths(t *testing.T) {
 		{"acceptEdits Write src file allowed", ModeAcceptEdits, "Write", "src/x.go", nil, DecisionAllow},
 		{"case-insensitive component asks", ModeAcceptEdits, "Write", "./.GIT/config", nil, DecisionAsk},
 		{"parent traversal asks", ModeAcceptEdits, "Edit", "../repo/.git/config", nil, DecisionAsk},
-		{"absolute path asks", ModeAcceptEdits, "Edit", "/work/repo/.git/config", nil, DecisionAsk},
+		{"absolute path asks", ModeAcceptEdits, "Edit", filepath.Join(cwd, ".git/config"), nil, DecisionAsk},
 		{"traversal into src is clean", ModeAcceptEdits, "Edit", "a/.git/../x.go", nil, DecisionAllow},
-		{"zshrc asks", ModeAcceptEdits, "Write", "/home/u/.zshrc", nil, DecisionAsk},
+		{"zshrc asks", ModeAcceptEdits, "Write", filepath.Join(home, ".zshrc"), nil, DecisionAsk},
 		{"mcp json asks", ModeAcceptEdits, "Write", ".mcp.json", nil, DecisionAsk},
 		{"vscode dir asks", ModeAcceptEdits, "Write", ".vscode/tasks.json", nil, DecisionAsk},
 		{"claude commands asks", ModeAcceptEdits, "Write", ".claude/commands/x.md", nil, DecisionAsk},
 		{"claude agents asks", ModeAcceptEdits, "Write", ".claude/agents/x.md", nil, DecisionAsk},
 		{"claude settings asks", ModeAcceptEdits, "Edit", ".claude/settings.local.json", nil, DecisionAsk},
-		{"conduit settings asks", ModeAcceptEdits, "Edit", "/home/u/.conduit/settings.json", nil, DecisionAsk},
+		{"conduit settings asks", ModeAcceptEdits, "Edit", filepath.Join(home, ".conduit/settings.json"), nil, DecisionAsk},
 		{"claude other file allowed", ModeAcceptEdits, "Write", ".claude/notes.md", nil, DecisionAllow},
 		{"MultiEdit asks", ModeAcceptEdits, "MultiEdit", ".git/config", nil, DecisionAsk},
 		{"NotebookEdit asks", ModeAcceptEdits, "NotebookEdit", ".idea/n.ipynb", nil, DecisionAsk},
@@ -40,27 +47,27 @@ func TestGate_Check_ProtectedWritePaths(t *testing.T) {
 		{"plan mode denies", ModePlan, "Write", ".git/config", nil, DecisionDeny},
 		{"council mode denies", ModeCouncil, "Write", ".git/config", nil, DecisionDeny},
 		{"bypass allows", ModeBypassPermissions, "Write", ".git/config", nil, DecisionAllow},
-		{"conduit.json asks", ModeAcceptEdits, "Write", "/home/u/.conduit/conduit.json", nil, DecisionAsk},
-		{"conduit mcp.json asks", ModeAcceptEdits, "Write", "/home/u/.conduit/mcp.json", nil, DecisionAsk},
-		{"conduit agents asks", ModeAcceptEdits, "Write", "/home/u/.conduit/agents/a.md", nil, DecisionAsk},
+		{"conduit.json asks", ModeAcceptEdits, "Write", filepath.Join(home, ".conduit/conduit.json"), nil, DecisionAsk},
+		{"conduit mcp.json asks", ModeAcceptEdits, "Write", filepath.Join(home, ".conduit/mcp.json"), nil, DecisionAsk},
+		{"conduit agents asks", ModeAcceptEdits, "Write", filepath.Join(home, ".conduit/agents/a.md"), nil, DecisionAsk},
 		{"conduit commands asks", ModeAcceptEdits, "Write", ".conduit/commands/c.md", nil, DecisionAsk},
-		{".claude.json asks", ModeAcceptEdits, "Write", "/home/u/.claude.json", nil, DecisionAsk},
-		{"git config dir asks", ModeAcceptEdits, "Write", "/home/u/.config/git/config", nil, DecisionAsk},
-		{"zshenv inside cwd asks", ModeAcceptEdits, "Write", "/work/repo/.zshenv", nil, DecisionAsk},
-		{"zshenv asks", ModeAcceptEdits, "Write", "/home/u/.zshenv", nil, DecisionAsk},
+		{".claude.json asks", ModeAcceptEdits, "Write", filepath.Join(home, ".claude.json"), nil, DecisionAsk},
+		{"git config dir asks", ModeAcceptEdits, "Write", filepath.Join(home, ".config/git/config"), nil, DecisionAsk},
+		{"zshenv inside cwd asks", ModeAcceptEdits, "Write", filepath.Join(cwd, ".zshenv"), nil, DecisionAsk},
+		{"zshenv asks", ModeAcceptEdits, "Write", filepath.Join(home, ".zshenv"), nil, DecisionAsk},
 		{"husky hook asks", ModeAcceptEdits, "Write", ".husky/pre-commit", nil, DecisionAsk},
 		{"githooks asks", ModeAcceptEdits, "Write", ".githooks/pre-commit", nil, DecisionAsk},
-		{"outside cwd ssh asks", ModeAcceptEdits, "Write", "/home/u/.ssh/authorized_keys", nil, DecisionAsk},
-		{"outside cwd LaunchAgents asks", ModeAcceptEdits, "Write", "/home/u/Library/LaunchAgents/x.plist", nil, DecisionAsk},
+		{"outside cwd ssh asks", ModeAcceptEdits, "Write", filepath.Join(home, ".ssh/authorized_keys"), nil, DecisionAsk},
+		{"outside cwd LaunchAgents asks", ModeAcceptEdits, "Write", filepath.Join(home, "Library/LaunchAgents/x.plist"), nil, DecisionAsk},
 		{"relative escape outside cwd asks", ModeAcceptEdits, "Write", "../other/x.go", nil, DecisionAsk},
-		{"inside cwd absolute allowed", ModeAcceptEdits, "Write", "/work/repo/src/x.go", nil, DecisionAllow},
+		{"inside cwd absolute allowed", ModeAcceptEdits, "Write", filepath.Join(cwd, "src/x.go"), nil, DecisionAllow},
 		{"trailing dot component asks", ModeAcceptEdits, "Write", ".git./config", nil, DecisionAsk},
 		{"trailing space component asks", ModeAcceptEdits, "Write", ".git /config", nil, DecisionAsk},
 		{"read of .git still allowed", ModeDefault, "Read", ".git/config", nil, DecisionAllow},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			g := New("/work/repo", nil, tc.mode, tc.allow, nil, nil)
+			g := New(cwd, nil, tc.mode, tc.allow, nil, nil)
 			if got := g.Check(tc.tool, tc.input); got != tc.want {
 				t.Errorf("Check(%s, %q) in %v = %v, want %v", tc.tool, tc.input, tc.mode, got, tc.want)
 			}

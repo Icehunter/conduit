@@ -1,9 +1,15 @@
 package permissions
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 func TestProtectedWrite_AstGrepAndSkillManage(t *testing.T) {
-	cwd := t.TempDir()
+	cwd, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		tool  string
 		input string

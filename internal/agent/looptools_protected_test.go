@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,6 +12,17 @@ import (
 	"github.com/icehunter/conduit/internal/settings"
 	"github.com/icehunter/conduit/internal/tool"
 )
+
+// Use the long path so a Windows Temp directory under RUNNER~1 doesn't
+// itself trigger the permission gate's short-name protection.
+func permissionTestDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
 
 // A PreToolUse hook approval must not skip the prompt for protected paths,
 // and "always allow" must not be persisted for them.
@@ -27,7 +39,7 @@ func TestLoop_HookApprovalDoesNotSkipProtectedAsk(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			reg := tool.NewRegistry()
 			reg.Register(&fakeTool{name: "Write", result: "ok"})
-			dir := t.TempDir()
+			dir := permissionTestDir(t)
 			gate := permissions.New(dir, nil, permissions.ModeDefault, nil, nil, nil)
 			asked := 0
 			hooksCfg := &settings.HooksSettings{PreToolUse: []settings.HookMatcher{{
@@ -67,7 +79,7 @@ func TestLoop_AlwaysAllowNotPersistedForProtectedPath(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			reg := tool.NewRegistry()
 			reg.Register(&fakeTool{name: "Write", result: "ok"})
-			dir := t.TempDir()
+			dir := permissionTestDir(t)
 			gate := permissions.New(dir, nil, permissions.ModeDefault, nil, nil, nil)
 			sse := singleToolUseSSEWithInput("Write", "toolu_a", `{"file_path":"`+tc.path+`"}`)
 			lp, srv := newTestLoopWithConfig(t, []string{sse, textOnlySSE("done")}, reg, LoopConfig{

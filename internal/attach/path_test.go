@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -48,14 +49,21 @@ func TestPersistImage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if st.Mode().Perm() != 0o600 {
+			if !st.Mode().IsRegular() || st.Mode().Perm()&0o600 != 0o600 {
+				t.Errorf("expected a readable, writable image, got %v", st.Mode())
+			}
+			// Windows reports the read-only attribute, not POSIX group/other bits.
+			if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 				t.Errorf("file mode = %v, want 0600", st.Mode().Perm())
 			}
 			dst, err := os.Stat(filepath.Dir(img.Path))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if dst.Mode().Perm() != 0o700 {
+			if !dst.IsDir() || dst.Mode().Perm()&0o700 != 0o700 {
+				t.Errorf("expected a writable image directory, got %v", dst.Mode())
+			}
+			if runtime.GOOS != "windows" && dst.Mode().Perm() != 0o700 {
 				t.Errorf("dir mode = %v, want 0700", dst.Mode().Perm())
 			}
 		})

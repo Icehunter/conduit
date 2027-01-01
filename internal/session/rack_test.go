@@ -54,6 +54,7 @@ func TestRackRoundTrip(t *testing.T) {
 	defer func() { endpoint, rackToken = oldURL, oldToken }()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	s, err := New("/work/repo", "fixture")
 	if err != nil {
 		t.Fatal(err)
@@ -97,6 +98,7 @@ func TestRackStorageOptIn(t *testing.T) {
 	t.Cleanup(func() { rackToken = old })
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("CONDUIT_CONFIG_DIR", home)
 	dir := filepath.Join(home, ".config", "conduit-rack")
 	if err := os.MkdirAll(dir, 0700); err != nil {

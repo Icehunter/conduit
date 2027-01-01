@@ -282,7 +282,11 @@ func TestExecuteRejectsInvalidTargets(t *testing.T) {
 func TestExecuteAcceptsAbsoluteTargetInsideRoot(t *testing.T) {
 	root := t.TempDir()
 	caller := &fakeCaller{res: textResult(appliedText)}
-	res, err := New(caller, applyCfg()).Execute(tool.WithCwd(context.Background(), root), json.RawMessage(`{"prompt":"x","targets":["`+filepath.Join(root, "pkg", "a.go")+`"]}`))
+	body, err := json.Marshal(map[string]any{"prompt": "x", "targets": []string{filepath.Join(root, "pkg", "a.go")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := New(caller, applyCfg()).Execute(tool.WithCwd(context.Background(), root), body)
 	if err != nil || res.IsError {
 		t.Fatalf("result=%+v err=%v", res, err)
 	}

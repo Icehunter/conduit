@@ -300,10 +300,11 @@ func TestLSPTool_UnknownServerGraceful(t *testing.T) {
 	// no-server check fires.
 	mgr := lspclient.NewManager()
 	tt := New(mgr)
+	missing := filepath.Join(t.TempDir(), "file.unknown_ext_xyz")
 
 	res, err := tt.Execute(context.Background(), mkInput(t, map[string]any{
 		"operation": "hover",
-		"filePath":  "/some/file.unknown_ext_xyz",
+		"filePath":  missing,
 		"line":      1,
 		"character": 1,
 	}))
@@ -313,7 +314,7 @@ func TestLSPTool_UnknownServerGraceful(t *testing.T) {
 	if !res.IsError {
 		t.Fatalf("Expected error for non-existent file; got IsError=false, content: %s", res.Content[0].Text)
 	}
-	want := "File does not exist: /some/file.unknown_ext_xyz"
+	want := "File does not exist: " + missing
 	if res.Content[0].Text != want {
 		t.Errorf("expected exact error message %q; got: %s", want, res.Content[0].Text)
 	}

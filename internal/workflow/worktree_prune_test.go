@@ -64,6 +64,17 @@ func relock(t *testing.T, repo string, w *Worktree, pid int) {
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
+func TestLockedPID(t *testing.T) {
+	for reason, want := range map[string]int{
+		lockReason(): os.Getpid(), "conduit pid 42": 42,
+		"conduit pid -1": 0, "conduit pid 42 preserve": 0, "manual": 0,
+	} {
+		if got := lockedPID(reason); got != want {
+			t.Errorf("lockedPID(%q) = %d, want %d", reason, got, want)
+		}
+	}
+}
+
 func TestPruneStale(t *testing.T) {
 	repo := pruneRepo(t)
 	ctx := context.Background()

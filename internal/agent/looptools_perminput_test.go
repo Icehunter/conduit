@@ -73,7 +73,7 @@ func TestToolPermissionInput_SkillManageWrites(t *testing.T) {
 		}
 	}
 	got := toolPermissionInput("SkillManage", map[string]any{"action": "create", "name": "ok", "scope": "project"}, "")
-	if !strings.HasSuffix(got, "/.claude/skills/ok/SKILL.md") {
+	if !strings.HasSuffix(filepath.ToSlash(got), "/.claude/skills/ok/SKILL.md") {
 		t.Errorf("project create target = %q", got)
 	}
 }
@@ -163,7 +163,7 @@ func TestReadStateResetOnClearAndCompaction(t *testing.T) {
 // Targets resolve against the loop's working directory, not the process's.
 func TestToolPermissionInput_UsesLoopCwd(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	cwd := t.TempDir()
+	cwd := permissionTestDir(t)
 	got := toolPermissionInput("SkillManage", map[string]any{"action": "create", "name": "ok", "scope": "project"}, cwd)
 	if !strings.HasPrefix(got, cwd) {
 		t.Errorf("SkillManage target %q is not under the loop cwd %q", got, cwd)

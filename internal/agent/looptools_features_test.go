@@ -244,7 +244,7 @@ func TestLoop_HookAskForcesPrompt(t *testing.T) {
 			rt := &recTool{name: "Write", result: "ok", readOnly: tt.readOnly}
 			reg := tool.NewRegistry()
 			reg.Register(rt)
-			gate := permissions.New(t.TempDir(), nil, permissions.ModeDefault, []string{"Write"}, nil, nil)
+			gate := permissions.New(permissionTestDir(t), nil, permissions.ModeDefault, []string{"Write"}, nil, nil)
 			asked := 0
 			hc := hookCfg("Write", tt.hook)
 			if tt.extraHook != "" {
@@ -485,7 +485,7 @@ func TestLoop_HookAllowDoesNotSkipAskRule(t *testing.T) {
 			rt := &recTool{name: "Write", result: "ok"}
 			reg := tool.NewRegistry()
 			reg.Register(rt)
-			gate := permissions.New(t.TempDir(), nil, permissions.ModeDefault, nil, nil, tt.ask)
+			gate := permissions.New(permissionTestDir(t), nil, permissions.ModeDefault, nil, nil, tt.ask)
 			asked := 0
 			hook := `echo '{"hookSpecificOutput":{"permissionDecision":"allow"}}'`
 			lp, srv := newTestLoopWithConfig(t, []string{singleToolUseSSEWithInput("Write", "t1", `{"file_path":"prod.env"}`), textOnlySSE("done")}, reg, LoopConfig{
@@ -553,18 +553,18 @@ func TestLoop_EditsCarryingMaskAreRejected(t *testing.T) {
 		input     string
 		wantCalls int
 	}{
-		{"write with placeholder", "Write", `{"file_path":"` + plain + `","content":"k=[REDACTED:aws-access-key]"}`, 0},
-		{"edit new_string with placeholder", "Edit", `{"file_path":"` + plain + `","old_string":"hello","new_string":"[REDACTED:jwt]"}`, 0},
-		{"edit old_string with placeholder", "Edit", `{"file_path":"` + plain + `","old_string":"[REDACTED:jwt]","new_string":"x"}`, 0},
-		{"hashedit with placeholder", "HashEdit", `{"file_path":"` + plain + `","edits":[{"anchor":"1#ab","new_lines":"[REDACTED:jwt]"}]}`, 0},
-		{"notebook edit with placeholder", "NotebookEdit", `{"notebook_path":"` + plain + `","new_source":"[REDACTED:jwt]"}`, 0},
-		{"placeholder already in the file", "Edit", `{"file_path":"` + withMask + `","old_string":"[REDACTED:aws-access-key]","new_string":"[REDACTED:aws-access-key] z"}`, 1},
-		{"other placeholder not in the file", "Edit", `{"file_path":"` + withMask + `","old_string":"x","new_string":"[REDACTED:jwt]"}`, 0},
-		{"missing file", "Write", `{"file_path":"` + filepath.Join(dir, "new.txt") + `","content":"[REDACTED:jwt]"}`, 0},
+		{"write with placeholder", "Write", `{"file_path":` + asJSON(t, plain) + `,"content":"k=[REDACTED:aws-access-key]"}`, 0},
+		{"edit new_string with placeholder", "Edit", `{"file_path":` + asJSON(t, plain) + `,"old_string":"hello","new_string":"[REDACTED:jwt]"}`, 0},
+		{"edit old_string with placeholder", "Edit", `{"file_path":` + asJSON(t, plain) + `,"old_string":"[REDACTED:jwt]","new_string":"x"}`, 0},
+		{"hashedit with placeholder", "HashEdit", `{"file_path":` + asJSON(t, plain) + `,"edits":[{"anchor":"1#ab","new_lines":"[REDACTED:jwt]"}]}`, 0},
+		{"notebook edit with placeholder", "NotebookEdit", `{"notebook_path":` + asJSON(t, plain) + `,"new_source":"[REDACTED:jwt]"}`, 0},
+		{"placeholder already in the file", "Edit", `{"file_path":` + asJSON(t, withMask) + `,"old_string":"[REDACTED:aws-access-key]","new_string":"[REDACTED:aws-access-key] z"}`, 1},
+		{"other placeholder not in the file", "Edit", `{"file_path":` + asJSON(t, withMask) + `,"old_string":"x","new_string":"[REDACTED:jwt]"}`, 0},
+		{"missing file", "Write", `{"file_path":` + asJSON(t, filepath.Join(dir, "new.txt")) + `,"content":"[REDACTED:jwt]"}`, 0},
 		{"skill update with placeholder", "SkillManage", `{"action":"update","name":"zz-nonexistent","content":"k=[REDACTED:aws-access-key]"}`, 0},
 		{"skill write_file with placeholder", "SkillManage", `{"action":"write_file","name":"zz-nonexistent","file_path":"references/a.md","content":"[REDACTED:jwt]"}`, 0},
 		{"skill update without placeholder", "SkillManage", `{"action":"update","name":"zz-nonexistent","content":"plain"}`, 1},
-		{"plain edit", "Edit", `{"file_path":"` + plain + `","old_string":"hello","new_string":"bye"}`, 1},
+		{"plain edit", "Edit", `{"file_path":` + asJSON(t, plain) + `,"old_string":"hello","new_string":"bye"}`, 1},
 		{"not an edit tool", "Bash", `{"command":"echo [REDACTED:jwt]"}`, 1},
 	}
 	for _, tt := range tests {
@@ -588,7 +588,7 @@ func TestLoop_EditsCarryingMaskAreRejected(t *testing.T) {
 		rt := &recTool{name: "Write", result: "ok", readOnly: true}
 		reg := tool.NewRegistry()
 		reg.Register(rt)
-		lp, srv := newTestLoopWithConfig(t, []string{singleToolUseSSEWithInput("Write", "t1", `{"file_path":"`+plain+`","content":"[REDACTED:jwt]"}`), textOnlySSE("done")}, reg,
+		lp, srv := newTestLoopWithConfig(t, []string{singleToolUseSSEWithInput("Write", "t1", `{"file_path":`+asJSON(t, plain)+`,"content":"[REDACTED:jwt]"}`), textOnlySSE("done")}, reg,
 			LoopConfig{RedactSecrets: func() bool { return false }})
 		defer srv.Close()
 		runLoop(t, lp)

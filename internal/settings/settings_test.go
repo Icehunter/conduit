@@ -1060,6 +1060,8 @@ func TestHookMatcher_IsProjectLocal(t *testing.T) {
 	}{
 		{filepath.Join(cwd, ".claude", "settings.json"), true},
 		{filepath.Join(cwd, ".claude", "settings.local.json"), true},
+		{cwd + "/.conduit/settings.json", true},
+		{cwd + "/.conduit-other/settings.json", false},
 		{"/home/user/.claude/settings.json", false}, // user-global
 		{"/home/user/.conduit/conduit.json", false}, // conduit global
 		{"", false}, // untagged

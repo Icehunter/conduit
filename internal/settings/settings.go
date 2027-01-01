@@ -72,7 +72,9 @@ func (h HookMatcher) IsProjectLocal(cwd string) bool {
 		return false
 	}
 	for _, dir := range []string{".claude", ".conduit"} {
-		if strings.HasPrefix(h.SourceFile, filepath.Join(cwd, dir)+string(filepath.Separator)) {
+		// Rel handles mixed separators and Windows case-insensitive path components.
+		rel, err := filepath.Rel(filepath.Join(cwd, dir), h.SourceFile)
+		if err == nil && rel != "." && filepath.IsLocal(rel) {
 			return true
 		}
 	}

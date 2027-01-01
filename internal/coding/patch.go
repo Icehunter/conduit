@@ -41,7 +41,7 @@ type draft struct {
 // SafePath rejects traversal, symlinks, non-regular targets and policy edits.
 // The explicit task scope is checked separately by ReadSources/ApplyDraft.
 func SafePath(root, rel string) (string, error) {
-	if rel == "" || filepath.IsAbs(rel) || strings.Contains(rel, "\\") {
+	if !filepath.IsLocal(rel) || strings.Contains(rel, "\\") {
 		return "", fmt.Errorf("coding: invalid relative path %q", rel)
 	}
 	rel = filepath.Clean(rel)

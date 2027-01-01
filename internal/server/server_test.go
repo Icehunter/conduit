@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -31,6 +32,7 @@ func newTestServer(t *testing.T, opts Options) (*Server, *httptest.Server) {
 		}
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 	t.Setenv("CONDUIT_CONFIG_DIR", filepath.Join(home, ".conduit"))
 	opts.Cwd = cwd
@@ -378,10 +380,12 @@ func TestPortFile(t *testing.T) {
 			if got.Token != tt.wantToken {
 				t.Errorf("port file token = %q, want %q", got.Token, tt.wantToken)
 			}
-			// The file must not be world-readable: it carries the token.
-			if info, err := os.Stat(portPath); err != nil {
+			// Windows uses inherited ACLs and does not report POSIX mode bits.
+			if info, err := os.Lstat(portPath); err != nil {
 				t.Fatalf("stat port file: %v", err)
-			} else if info.Mode().Perm() != 0o600 {
+			} else if !info.Mode().IsRegular() {
+				t.Errorf("expected a regular port file, got %v", info.Mode())
+			} else if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 				t.Errorf("port file mode = %v, want 0600", info.Mode().Perm())
 			}
 

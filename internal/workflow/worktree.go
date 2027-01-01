@@ -183,7 +183,8 @@ func (w *Worktree) Keep(ctx context.Context) {
 // lockedPID extracts N from a "conduit pid N" lock reason; 0 when it isn't ours.
 func lockedPID(reason string) int {
 	var pid int
-	if _, err := fmt.Sscanf(strings.TrimSpace(reason), "conduit pid %d", &pid); err != nil {
+	reason = strings.TrimSpace(reason)
+	if _, err := fmt.Sscanf(reason, "conduit pid %d", &pid); err != nil || pid <= 0 || reason != fmt.Sprintf("conduit pid %d", pid) {
 		return 0
 	}
 	return pid

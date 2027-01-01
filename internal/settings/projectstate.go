@@ -39,7 +39,11 @@ func projectPathCandidates(cwd string) []string {
 }
 
 func LoadConduitProjectState(cwd string) (ConduitProjectState, bool, error) {
+	// Parallel MCP checks can read together, but must not race a config
+	// replacement on Windows, which can briefly make decisions unreadable.
+	conduitConfigMu.RLock()
 	raw, err := readRawObject(ConduitSettingsPath())
+	conduitConfigMu.RUnlock()
 	if err != nil {
 		return ConduitProjectState{}, false, err
 	}
@@ -132,6 +136,11 @@ func updateConduitProjectRaw(cwd string, fn func(map[string]json.RawMessage) err
 		return err
 	}
 	raw["projects"] = projectsRaw
+	// Approval may be the first write to conduit.json. Include the schema
+	// here so concurrent startup checks don't each try to migrate the file.
+	if _, present := raw["schemaVersion"]; !present {
+		raw["schemaVersion"] = json.RawMessage(fmt.Sprint(currentConduitConfigSchemaVersion))
+	}
 	out, err := json.MarshalIndent(raw, "", "  ")
 	if err != nil {
 		return err

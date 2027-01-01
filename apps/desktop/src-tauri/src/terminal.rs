@@ -279,7 +279,28 @@ mod tests {
             let mut cmd = CommandBuilder::new("cmd.exe");
             cmd.args(["/D", "/C", "dir", "/B", "marker.txt"]);
             let mut session = open(&dir, cmd, size(80, 24)).unwrap();
-            assert!(session.child.wait().unwrap().success());
+            // portable-pty enables PSEUDOCONSOLE_INHERIT_CURSOR. Supply the
+            // cursor report normally returned by xterm and drain output while
+            // waiting, or ConPTY may wait for its terminal indefinitely.
+            let reader = session.reader.clone();
+            let writer = session.writer.clone();
+            let drain = std::thread::spawn(move || {
+                let mut output = Vec::new();
+                let mut buf = [0; 4096];
+                let mut reader = reader.lock().unwrap();
+                while let Ok(n @ 1..) = reader.read(&mut buf) {
+                    output.extend_from_slice(&buf[..n]);
+                    if output.windows(4).any(|s| s == b"\x1b[6n") {
+                        writer.lock().unwrap().write_all(b"\x1b[1;1R").unwrap();
+                        output.clear();
+                    }
+                }
+                output
+            });
+            let status = session.child.wait().unwrap();
+            drop(session);
+            let output = drain.join().unwrap();
+            assert!(status.success(), "{}", String::from_utf8_lossy(&output));
         }
     }
 

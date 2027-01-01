@@ -110,12 +110,15 @@ jobs:
         run: |
           : "${HEROUI_AUTH_TOKEN:?Missing HeroUI Pro credential}"
           pnpm install --frozen-lockfile
-      - name: Test desktop and native bridge
+      - name: Test desktop and compile native tests
         run: |
           node --test tests/*.mjs
           node scripts/sidecar.mjs
-          cargo test --locked --manifest-path src-tauri/Cargo.toml
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --no-run
           mkdir -p artifacts
+      - name: Run native bridge tests
+        timeout-minutes: 5
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Build macOS bundle before importing credentials
         if: runner.os == 'macOS'
         run: pnpm tauri build --ci --bundles app --no-sign -- --locked

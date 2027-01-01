@@ -45,6 +45,7 @@ func TestMCPApproveCommand(t *testing.T) {
 				"b": {Type: "http", URL: b.URL},
 			})
 			mgr := mcp.NewManager()
+			t.Cleanup(mgr.Close)
 			if err := mgr.ConnectAll(context.Background(), cwd, tt.trusted); err != nil {
 				t.Fatal(err)
 			}
@@ -129,9 +130,16 @@ func TestMCPApproveCommand(t *testing.T) {
 				}
 			}
 
+			// Concurrent startup gates should only have to read this file,
+			// not replace it to fill in a missing schema version.
+			if cfg, err := settings.LoadConduitConfig(); err != nil || cfg.SchemaVersion == 0 {
+				t.Fatalf("approval config schema = %d, err = %v", cfg.SchemaVersion, err)
+			}
+
 			// The decision persists: the next startup asks only about what
 			// is still undecided.
 			next := mcp.NewManager()
+			t.Cleanup(next.Close)
 			if err := next.ConnectAll(context.Background(), cwd, true); err != nil {
 				t.Fatal(err)
 			}

@@ -12,7 +12,7 @@ import (
 
 const currentConduitConfigSchemaVersion = 1
 
-var conduitConfigMu sync.Mutex
+var conduitConfigMu sync.RWMutex
 
 // ConduitConfig is the typed ~/.conduit/conduit.json shape. It intentionally
 // owns Conduit runtime preferences so Claude Code's settings are only an import

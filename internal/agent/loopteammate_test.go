@@ -9,6 +9,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -477,14 +478,39 @@ func TestSpawnTeammate_IdleThenNewTask(t *testing.T) {
 
 // ─── Phase 6: plan-approval workflow ──────────────────────────────────────────
 
+func TestToolUseStreamPreservesEscapedJSON(t *testing.T) {
+	input := asJSON(t, map[string]string{"file_path": `C:\Users\dev\new.go`, "content": "a\n\"b\""})
+	stream := singleToolUseSSEWithInput("Write", "test", input)
+	_, data, ok := strings.Cut(stream, "event: content_block_delta\ndata: ")
+	if !ok {
+		t.Fatal("missing tool input delta")
+	}
+	line, _, _ := strings.Cut(data, "\n")
+	var event struct {
+		Delta struct {
+			Partial string `json:"partial_json"`
+		}
+	}
+	if err := json.Unmarshal([]byte(line), &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Delta.Partial != input {
+		t.Fatalf("partial_json = %q, want %q", event.Delta.Partial, input)
+	}
+}
+
 // singleToolUseSSEWithInput builds an SSE stream for exactly one tool_use turn
 // with a custom input JSON payload (stop_reason=tool_use, no follow-up message).
 // The loop will execute the tool then make a second HTTP call for the follow-up.
 func singleToolUseSSEWithInput(toolName, toolID, inputJSON string) string {
-	esc := strings.ReplaceAll(inputJSON, `"`, `\"`)
+	// The entire tool payload is a string inside the SSE event's own JSON.
+	partial, err := json.Marshal(inputJSON)
+	if err != nil {
+		panic(err)
+	}
 	return "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"m\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":0}}}\n\n" +
 		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"" + toolID + "\",\"name\":\"" + toolName + "\",\"input\":{}}}\n\n" +
-		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"" + esc + "\"}}\n\n" +
+		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":" + string(partial) + "}}\n\n" +
 		"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n" +
 		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":5}}\n\n" +
 		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"

@@ -34,23 +34,11 @@ universal_binaries:
     replace: true
     name_template: conduit
 
-# Ad-hoc sign the macOS universal binary. Free, no Apple Developer
-# account required. Satisfies the Apple Silicon "must be signed"
-# requirement; Gatekeeper still won't run a notarization check because
-# Homebrew's curl-based download doesn't set the quarantine xattr.
-signs:
-  - id: macos-adhoc
-    ids:
-      - conduit-darwin-universal
-    cmd: codesign
-    args:
-      - "-s"
-      - "-"
-      - "--force"
-      - "--preserve-metadata=entitlements,requirements,flags,runtime"
-      - "${artifact}"
-    artifacts: binary
-    output: true
+    # Sign the combined executable before it is archived and checksummed.
+    hooks:
+      post:
+        - cmd: 'bash .github/sign-cli.sh "{{ .Path }}" "{{ .IsSnapshot }}"'
+          output: true
 
 archives:
   - id: conduit
@@ -71,6 +59,8 @@ source:
   name_template: "{{ .ProjectName }}_{{ .Version }}_source"
 
 checksum:
+  extra_files:
+    - glob: bin/release-desktop/Conduit-Code_*
   name_template: checksums.txt
   algorithm: sha256
 
@@ -102,6 +92,8 @@ changelog:
       - "Merge branch"
 
 release:
+  extra_files:
+    - glob: bin/release-desktop/Conduit-Code_*
   github:
     owner: Icehunter
     name: conduit

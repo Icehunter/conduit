@@ -174,13 +174,15 @@ go install github.com/icehunter/conduit/cmd/conduit@latest
 
 ### Pre-built binary
 
-Download from [Releases](https://github.com/icehunter/conduit/releases) for your platform:
+Download the CLI and Conduit Code from the same [GitHub Release](https://github.com/Icehunter/conduit/releases/latest). Verify each download against `checksums.txt`.
 
-```sh
-curl -L https://github.com/icehunter/conduit/releases/latest/download/conduit-darwin-arm64 -o conduit
-chmod +x conduit
-mv conduit /usr/local/bin/
-```
+| Platform | CLI | Conduit Code desktop |
+| --- | --- | --- |
+| macOS | `conduit_darwin_all.tar.gz` (universal) | Signed and notarized ZIP for x64 or arm64 |
+| Linux | `conduit_linux_{amd64,arm64}.tar.gz` | Debian package for x64 or arm64 |
+| Windows | `conduit_windows_{amd64,arm64}.zip` | Unsigned NSIS installer for x64 or arm64 |
+
+Desktop files use `Conduit-Code_<version>_<platform>_<arch>` with the corresponding extension. See [release and rehearsal instructions](apps/desktop/README.md#unified-releases).
 
 ### Build from source
 

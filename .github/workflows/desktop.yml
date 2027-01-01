@@ -1,6 +1,20 @@
 name: Conduit Code desktop
 
 on:
+  workflow_call:
+    secrets:
+      HEROUI_AUTH_TOKEN:
+        required: true
+      MACOS_CERT_P12:
+        required: true
+      MACOS_CERT_PASSWORD:
+        required: true
+      NOTARY_KEY_P8:
+        required: true
+      NOTARY_KEY_ID:
+        required: true
+      NOTARY_ISSUER_ID:
+        required: true
   workflow_dispatch:
   pull_request:
   push:
@@ -28,6 +42,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Test version bumps and package validation
+        run: |
+          python3 scripts/version.py check
+          python3 scripts/test_version.py
+          python3 .github/test-stage-desktop.py
       - run: bash .github/install-trivy.sh
       - name: Scan source and development dependencies
         run: trivy fs --scanners vuln --include-dev-deps --exit-code 1 .
@@ -52,7 +71,9 @@ jobs:
     name: Package ${{ matrix.runner }} (${{ matrix.arch }})
     needs: audit
     # Signing keys and the private package token stay off PRs and feature branches.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:

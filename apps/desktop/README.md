@@ -9,13 +9,24 @@ pnpm tauri dev
 
 The dev and release hooks compile the Go CLI for Tauri's target. Tauri packages the executable beside the app and launches it with `--serve`. Run `pnpm build` for a standalone TypeScript and frontend build.
 
-For a noninteractive install, provide `HEROUI_AUTH_TOKEN` from the [HeroUI dashboard](https://heroui.pro/dashboard) to the trusted `pnpm install --frozen-lockfile` step. The local browser fixtures use disposable providers. They need no personal model or repository credentials. The existing [tag workflow](../../.github/workflows/release.yml) publishes the CLI only.
+For a noninteractive install, provide `HEROUI_AUTH_TOKEN` from the [HeroUI dashboard](https://heroui.pro/dashboard) to the trusted `pnpm install --frozen-lockfile` step. The local browser fixtures use disposable providers. They need no personal model or repository credentials.
 
 For a macOS release, run `bash scripts/release-macos.sh`. It requires Ryan Wilson's Developer ID Application identity (team `HVY78N7EUW`) and the `bedrock-notary` Keychain profile. It verifies the app and sidecar signatures, submits the app to Apple, staples and validates the ticket, and checks Gatekeeper. The output is `src-tauri/target/release/bundle/macos/Conduit Code.app`.
 
 1. Sign in with Claude, enter an Anthropic key, or configure an OpenAI-compatible endpoint. Existing Conduit settings are shared with the CLI.
 2. Choose the project folder in the header. Search its chats in the sidebar or select a model for a new chat.
 3. Review tool inputs before approving or denying each prompt. Stop cancels a turn without deleting its history.
+
+## Unified releases
+
+The root `VERSION` determines the CLI, desktop app and bundled sidecar versions. Use Python 3.9 or newer and Git on `main`, synced with `origin/main`. Keep the index empty and the five managed version files clean.
+
+1. Run `make version-check` to verify the manifests. `make version` only prints the current version.
+2. Run **Actions → Release → Run workflow** on `main` for a rehearsal. It runs the Go CI suite, dependency audits, six native desktop jobs, signing, notarization, CLI packaging and checksum verification. Manual runs skip tag validation in GoReleaser, GitHub changelog generation and publishing.
+3. When ready, run exactly one of `make version-patch`, `make version-minor` or `make version-major`. Confirm the proposed tag. This updates `VERSION`, the desktop package manifest, Tauri config and Rust manifest and lockfile. Git commits only those files and pushes main and the tag atomically.
+4. Watch the [Release workflow](../../.github/workflows/release.yml). The tag must match the manifests and point to a commit on main. After all jobs pass, GoReleaser uploads the CLI archives, SBOMs, source, six desktop packages and one `checksums.txt` to a draft and publishes it. Homebrew, Scoop and WinGet updates follow using `HOMEBREW_TAP_TOKEN`, `SCOOP_TOKEN` and `WINGET_TOKEN`.
+
+If a push fails, inspect the local commit, tag and remote refs before retrying. If an upload fails, inspect the draft first. The workflow refuses to overwrite an existing release or draft. If a package manager fails after publication, repair that channel separately.
 
 ## GitHub Actions packages
 

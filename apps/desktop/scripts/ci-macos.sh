@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Only for GitHub-hosted, disposable macOS runners.
 set -euo pipefail
-[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == macOS && ${GITHUB_REF:-} == refs/heads/main ]]
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == macOS ]]
+case "${GITHUB_EVENT_NAME:-}:${GITHUB_REF:-}" in
+  workflow_dispatch:refs/heads/main) ;;
+  "push:refs/tags/v$(cat "$(dirname "$0")/../../../VERSION")") ;;
+  *) echo "Refusing to sign an unexpected ref" >&2; exit 1 ;;
+esac
 umask 077
 work=$(mktemp -d "$RUNNER_TEMP/conduit-sign.XXXXXXXX")
 keychain="$work/signing.keychain-db"
@@ -25,4 +30,9 @@ xcrun notarytool store-credentials bedrock-notary --keychain "$keychain" \
 rm -f "$work/sign.p12" "$work/AuthKey.p8"
 unset MACOS_CERT_P12 MACOS_CERT_PASSWORD NOTARY_KEY_P8 NOTARY_KEY_ID NOTARY_ISSUER_ID
 umask 022
-CONDUIT_NOTARY_KEYCHAIN="$keychain" bash "$(dirname "$0")/release-macos.sh" --sign-only
+export CONDUIT_NOTARY_KEYCHAIN="$keychain"
+if [[ $# -eq 1 ]]; then
+  bash .github/sign-cli.sh "$1" false
+else
+  bash "$(dirname "$0")/release-macos.sh" --sign-only
+fi

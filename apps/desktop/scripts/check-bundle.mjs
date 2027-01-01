@@ -1,6 +1,6 @@
 // Run against the installed/extracted package, including the signed macOS app.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -30,6 +30,9 @@ function checkBinary(name) {
 }
 checkBinary("conduit-code");
 const binary = checkBinary("conduit");
+const version = readFileSync(new URL("../../../VERSION", import.meta.url), "utf8").trim();
+const reported = execFileSync(binary, ["version"], { encoding: "utf8", timeout: 10000 });
+assert.ok(reported.startsWith("conduit " + version + " ("), "Unexpected sidecar version: " + reported);
 const home = mkdtempSync(resolve(tmpdir(), "conduit-package-"));
 const info = resolve(home, "port.json");
 const token = randomBytes(24).toString("hex");

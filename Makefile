@@ -1,5 +1,5 @@
 .PHONY: schema all build install test test-race lint vet fuzz tidy clean tools fmt fmt-check verify \
-        version version-patch version-minor version-major help \
+        version version-check version-patch version-minor version-major help \
         wire wire-strict wire-claude wire-claude-fast wire-claude-fresh wire-all
 
 BIN    := bin/conduit
@@ -99,41 +99,12 @@ clean:
 version:
 	@echo $(VERSION)
 
-# Bump patch version (1.0.0 → 1.0.1), commit, tag, and push — triggers release workflow.
-version-patch:
-	@V=$$(cat VERSION); \
-	MAJOR=$$(echo $$V | cut -d. -f1); \
-	MINOR=$$(echo $$V | cut -d. -f2); \
-	PATCH=$$(echo $$V | cut -d. -f3); \
-	NEW="$$MAJOR.$$MINOR.$$((PATCH + 1))"; \
-	printf "Push tag v$$NEW to origin? [y/N] "; read ans; [ "$$ans" = "y" ] || { echo "Aborted."; exit 1; }; \
-	echo $$NEW > VERSION; \
-	git add VERSION && git commit -m "chore: bump version to $$NEW" && git tag "v$$NEW"; \
-	git push && git push origin "v$$NEW"; \
-	echo "Bumped $$V -> $$NEW (tagged and pushed v$$NEW)"
+version-check:
+	@python3 scripts/version.py check
 
-# Bump minor version (1.0.0 → 1.1.0), commit, tag, and push — triggers release workflow.
-version-minor:
-	@V=$$(cat VERSION); \
-	MAJOR=$$(echo $$V | cut -d. -f1); \
-	MINOR=$$(echo $$V | cut -d. -f2); \
-	NEW="$$MAJOR.$$((MINOR + 1)).0"; \
-	printf "Push tag v$$NEW to origin? [y/N] "; read ans; [ "$$ans" = "y" ] || { echo "Aborted."; exit 1; }; \
-	echo $$NEW > VERSION; \
-	git add VERSION && git commit -m "chore: bump version to $$NEW" && git tag "v$$NEW"; \
-	git push && git push origin "v$$NEW"; \
-	echo "Bumped $$V -> $$NEW (tagged and pushed v$$NEW)"
-
-# Bump major version (1.0.0 → 2.0.0), commit, tag, and push — triggers release workflow.
-version-major:
-	@V=$$(cat VERSION); \
-	MAJOR=$$(echo $$V | cut -d. -f1); \
-	NEW="$$((MAJOR + 1)).0.0"; \
-	printf "Push tag v$$NEW to origin? [y/N] "; read ans; [ "$$ans" = "y" ] || { echo "Aborted."; exit 1; }; \
-	echo $$NEW > VERSION; \
-	git add VERSION && git commit -m "chore: bump version to $$NEW" && git tag "v$$NEW"; \
-	git push && git push origin "v$$NEW"; \
-	echo "Bumped $$V -> $$NEW (tagged and pushed v$$NEW)"
+# Keep the CLI and desktop on one version and push the commit and tag together.
+version-patch version-minor version-major:
+	@python3 scripts/version.py $(patsubst version-%,%,$@)
 
 # Provider-account wire checks for Copilot, ChatGPT/Codex and Grok/xAI.
 wire:
@@ -173,9 +144,10 @@ help:
 	@echo "  fuzz             Print fuzz usage hint"
 	@echo "  clean            Remove bin/ and coverage files"
 	@echo "  version          Print current version"
-	@echo "  version-patch    Bump patch (1.0.0 → 1.0.1), tag, push → triggers release"
-	@echo "  version-minor    Bump minor (1.0.0 → 1.1.0), tag, push → triggers release"
-	@echo "  version-major    Bump major (1.0.0 → 2.0.0), tag, push → triggers release"
+	@echo "  version-check    Check CLI and desktop versions against VERSION"
+	@echo "  version-patch    Bump patch (1.0.0 → 1.0.1), tag, push → release CLI and desktop"
+	@echo "  version-minor    Bump minor (1.0.0 → 1.1.0), tag, push → release CLI and desktop"
+	@echo "  version-major    Bump major (1.0.0 → 2.0.0), tag, push → release CLI and desktop"
 	@echo "  wire             Check Copilot, ChatGPT/Codex and Grok/xAI provider-account wire contracts"
 	@echo "  wire-strict      Same as wire, but require local reference checkouts"
 	@echo "  wire-claude      Decode+extract+diff Claude wire fingerprint"

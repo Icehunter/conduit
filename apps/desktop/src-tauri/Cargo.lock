@@ -330,7 +330,7 @@ dependencies = [
 
 [[package]]
 name = "conduit-code"
-version = "0.1.0"
+version = "1.31.3"
 dependencies = [
  "dunce",
  "objc2-app-kit",

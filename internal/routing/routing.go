@@ -88,12 +88,18 @@ func Open(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, now: time.Now}
-	// busy_timeout applies to this store's single connection. BEGIN IMMEDIATE
-	// reserves the writer before inspecting capacity, including across processes.
-	_, err = db.ExecContext(context.Background(), `PRAGMA busy_timeout=25;
+	// A concurrent lease commit can block even the initial schema read.
+	// The DDL is idempotent, so retry the whole batch on transient locks.
+	// Keep the connection's short busy timeout for cancellable acquisitions.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err = retryBusy(ctx, func() error {
+		_, err := db.ExecContext(ctx, `PRAGMA busy_timeout=25;
  CREATE TABLE IF NOT EXISTS route_bindings(session_id TEXT NOT NULL,role TEXT NOT NULL,pool_id TEXT NOT NULL,provider_ref TEXT NOT NULL,resource_id TEXT NOT NULL,created_ms INTEGER NOT NULL,PRIMARY KEY(session_id,role));
  CREATE TABLE IF NOT EXISTS route_leases(lease_id TEXT PRIMARY KEY,session_id TEXT NOT NULL,role TEXT NOT NULL,provider_ref TEXT NOT NULL,resource_id TEXT NOT NULL,expires_ms INTEGER NOT NULL);
  CREATE INDEX IF NOT EXISTS route_leases_resource ON route_leases(resource_id,expires_ms);`)
+		return err
+	})
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("routing: initialize database: %w", err)

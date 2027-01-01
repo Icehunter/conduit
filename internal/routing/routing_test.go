@@ -167,6 +167,39 @@ func TestRoutingSubprocessHelper(t *testing.T) {
 	}
 }
 
+func TestOpenWaitsForSchemaLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "routing.db")
+	first := openTestStore(t, path)
+	conn, err := first.db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(t.Context(), "BEGIN EXCLUSIVE"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Keep the other process's lock beyond a single SQLite busy timeout.
+	released := make(chan error, 1)
+	time.AfterFunc(150*time.Millisecond, func() {
+		_, err := conn.ExecContext(context.Background(), "ROLLBACK")
+		released <- err
+	})
+	second, err := Open(path)
+	if err == nil {
+		t.Cleanup(func() { second.Close() })
+	}
+	if rollbackErr := <-released; rollbackErr != nil {
+		t.Fatal(rollbackErr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.Acquire(t.Context(), request("after-lock")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSeparateProcessesContendForOneSlot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "routing.db")
 	openTestStore(t, path)
